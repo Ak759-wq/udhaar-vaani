@@ -173,7 +173,7 @@ export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, p
       kind: "clarify",
       reason: "amount_choice",
       question: `Aapne ${parsed.alternatives.map(rs).join(" kaha ya ")}?`,
-      options: parsed.alternatives.map((a) => ({ label: rs(a), value: String(a) })),
+      options: parsed.alternatives.map((a) => ({ label: rs(a), value: `paise:${a}` })),
       pending: base,
     };
   }
@@ -188,7 +188,7 @@ export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, p
       kind: "clarify",
       reason: "amount_choice",
       question: `Aapne ${rs(opts[0])} kaha ya ${rs(opts[1])}?`,
-      options: opts.map((a) => ({ label: rs(a), value: String(a) })),
+      options: opts.map((a) => ({ label: rs(a), value: `paise:${a}` })),
       pending: base,
     };
   }
@@ -231,7 +231,8 @@ export function applyClarification(
 ): { pending: Pending; transcript: string; cancelled?: boolean } {
   const a = answer.trim();
   if (reason === "amount_choice" || reason === "amount") {
-    if (/^\d+$/.test(a)) return { pending: { ...pending, amountPaise: parseInt(a, 10) }, transcript: "" };
+    // tapped option -> exact paise; anything typed/spoken is parsed as rupees
+    if (/^paise:\d+$/.test(a)) return { pending: { ...pending, amountPaise: parseInt(a.slice(6), 10) }, transcript: "" };
     const p = parseAmount(a);
     const v = p.amountPaise ?? (p.amounts.length === 1 ? p.amounts[0].paise : null); // explicit answer to "how much?"
     if (v != null && !p.ambiguous) return { pending: { ...pending, amountPaise: v }, transcript: "" };

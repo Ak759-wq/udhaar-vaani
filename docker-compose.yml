@@ -1,0 +1,13 @@
+services:
+  udhaar-vaani:
+    build: .
+    image: udhaar-vaani:latest
+    container_name: udhaar-vaani
+    ports:
+      - "3000:3000"
+    # All keys are optional. Without them the app uses in-browser Whisper + the built-in rule engine.
+    environment:
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+    restart: unless-stopped

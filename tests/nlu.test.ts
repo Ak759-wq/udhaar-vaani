@@ -61,11 +61,12 @@ describe("decide (validation)", () => {
     const d = decide(ruleUnderstand(t, customers), t, ctx);
     expect(d).toMatchObject({ kind: "clarify", reason: "amount_choice", question: "Aapne ₹800 kaha ya ₹1,800?" });
     if (d.kind !== "clarify") throw new Error();
-    const r = applyClarification(d.reason, d.pending, "1800", ctx);
-    // tapped option values are paise
+    expect(d.options.map((o) => o.value)).toEqual(["paise:80000", "paise:180000"]);
+    const r = applyClarification(d.reason, d.pending, "1800", ctx); // typed digits = rupees
+    expect(applyClarification(d.reason, d.pending, "paise:80000", ctx).pending.amountPaise).toBe(80000);
     const r2 = applyClarification(d.reason, d.pending, "atharah sau", ctx);
     expect(r2.pending.amountPaise).toBe(180000);
-    expect(r.pending.amountPaise).toBe(1800);
+    expect(r.pending.amountPaise).toBe(180000);
     const d2 = decide(emptyNlu(), r2.transcript, ctx, r2.pending);
     expect(d2).toMatchObject({ kind: "confirm", amountPaise: 180000, customerId: "c1" });
   });
