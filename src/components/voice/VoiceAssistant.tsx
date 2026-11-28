@@ -39,6 +39,7 @@ export function VoiceAssistant() {
   const [showType, setShowType] = useState(false);
   const [download, setDownload] = useState<DownloadProgress | null>(null);
   const [modelLoading, setModelLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [replyFor, setReplyFor] = useState<string | null>(params.get("reply"));
   const [lastReminderFor, setLastReminderFor] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
@@ -84,8 +85,10 @@ export function VoiceAssistant() {
   const ensureModel = useCallback(() => {
     if (serverStt || isModelReady(settings.whisperModel) || modelLoading) return;
     setModelLoading(true);
+    setLoadError(null);
     loadBrowserWhisper(settings.whisperModel)
-      .catch((e) => dispatch({ type: "ERROR", message: `Whisper model download failed: ${(e as Error).message}. Internet check karein ya type karein.` }))
+      // don't interrupt an ongoing recording; the transcription step reports the failure
+      .catch((e) => setLoadError(`Whisper model download failed: ${(e as Error).message}. Internet check karein ya type karein.`))
       .finally(() => setModelLoading(false));
   }, [serverStt, settings.whisperModel, modelLoading]);
 
@@ -369,6 +372,10 @@ export function VoiceAssistant() {
             </div>
             <div className="h-2.5 overflow-hidden rounded-full bg-sand"><div className="h-full rounded-full bg-leaf transition-all" style={{ width: `${(download.loaded / download.total) * 100}%` }} /></div>
           </div>
+        )}
+
+        {loadError && p.name !== "listening" && (
+          <p className="mt-2 max-w-sm rounded-xl bg-rose-soft px-3 py-2 text-center text-sm text-ink" role="alert">{loadError}</p>
         )}
 
         {/* typing fallback */}

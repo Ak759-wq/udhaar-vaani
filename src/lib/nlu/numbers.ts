@@ -56,7 +56,7 @@ const DEVANAGARI_WORDS: Record<string, string> = {
   "सात": "saat", "आठ": "aath", "नौ": "nau", "दस": "das", "ग्यारह": "gyarah", "बारह": "barah", "तेरह": "terah", "चौदह": "chaudah",
   "पंद्रह": "pandrah", "पन्द्रह": "pandrah", "सोलह": "solah", "सत्रह": "satrah", "अठारह": "atharah", "उन्नीस": "unnis", "बीस": "bees",
   "पच्चीस": "pachchis", "तीस": "tees", "चालीस": "chalis", "पचास": "pachaas", "साठ": "saath", "सत्तर": "sattar", "अस्सी": "assi",
-  "नब्बे": "nabbe", "सौ": "sau", "हज़ार": "hazaar", "हजार": "hazaar", "लाख": "lakh", "करोड़": "crore", "करोड": "crore",
+  "नब्बे": "nabbe", "सौ": "sau", "सो": "sau", "हज़ार": "hazaar", "हजार": "hazaar", "लाख": "lakh", "करोड़": "crore", "करोड": "crore",
   "डेढ़": "dedh", "डेढ": "dedh", "ढाई": "dhai", "अढ़ाई": "adhai", "साढ़े": "saade", "साढे": "saade", "सवा": "sava", "पौने": "paune",
   "आधा": "aadha", "रुपये": "rupaye", "रुपए": "rupaye", "रुपया": "rupaye", "रुपय": "rupaye", "या": "ya", "और": "aur",
   // Marathi
