@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowRight, Check, Download, Keyboard, MessageCircle, RotateCcw, Send, Sparkles, UserRound, Volume2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Download, Keyboard, MessageCircle, Mic, RotateCcw, Send, Sparkles, UserRound, Volume2, X } from "lucide-react";
 import { MicButton, Waveform, type MicVisual } from "./MicButton";
 import { flowReducer, initialFlow, answeringPhase, type FlowState, type Phase } from "@/lib/flow/machine";
 import { decide, applyClarification, emptyNlu, type Decision } from "@/lib/nlu/validate";
@@ -43,6 +43,7 @@ export function VoiceAssistant() {
   const [lastReminderFor, setLastReminderFor] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const bubbleId = useRef(0);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   const settings = data.settings;
   const serverStt = !!health?.stt.server;
@@ -188,7 +189,7 @@ export function VoiceAssistant() {
     const clean = text.trim();
     if (!clean) return;
     const before = flowRef.current;
-    const answering = answeringPhase(before) ?? (before.phase.name === "done" || before.phase.name === "error" || before.phase.name === "idle" ? null : before.phase);
+    const answering = answeringPhase(before);
     const customerMode = !!replyFor && !answering;
     addBubble({ who: customerMode ? "customer" : "you", text: meta?.display ?? clean, lang: meta?.language, engine: meta?.engine });
     dispatch({ type: "TRANSCRIBED", text: clean });
@@ -300,6 +301,17 @@ export function VoiceAssistant() {
   });
 
   const p = flow.phase;
+  useEffect(() => {
+    if (["confirming", "clarifying", "reminder_review", "claim_review", "done", "error"].includes(p.name) && window.innerWidth < 1024)
+      setTimeout(() => cardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+  }, [p.name]);
+  // while answering by voice, keep the question card on screen
+  const v: Phase = (p.name === "listening" || p.name === "transcribing") && flow.awaiting ? flow.awaiting : p;
+  const answerMic = (
+    <button type="button" onClick={onMic} disabled={p.name === "transcribing" || p.name === "understanding"} className={`mx-auto mt-3 flex min-h-12 items-center gap-2 rounded-full px-5 text-[15px] font-medium ${p.name === "listening" ? "bg-rose text-white" : "bg-mint text-forest hover:bg-mint/70"}`} data-testid="answer-mic">
+      <Mic className="h-4 w-4" /> {p.name === "listening" ? "Rokein · Stop" : p.name === "transcribing" ? "Whisper likh raha hai…" : "Bolkar jawab dein · Answer by voice"}
+    </button>
+  );
   const visual: MicVisual = p.name === "listening" ? "listening" : p.name === "transcribing" || p.name === "understanding" ? "processing" : "idle";
   const replyCustomer = replyFor ? data.customers.find((c) => c.id === replyFor) : null;
   const waitingModel = !serverStt && modelLoading && p.name === "transcribing";
@@ -391,7 +403,7 @@ export function VoiceAssistant() {
 
       {/* conversation + action cards */}
       <section className="flex flex-col gap-4" aria-label="Conversation">
-        <div className="flex flex-col gap-2.5" aria-live="polite">
+        <div className="order-2 flex flex-col gap-2.5" aria-live="polite">
           {bubbles.length === 0 && (
             <div className="card p-5 text-[15px] text-muted">
               <p className="font-serif text-2xl text-forest">Namaste{hydrated ? `, ${settings.shopName}` : ""} 🙏</p>
@@ -400,8 +412,8 @@ export function VoiceAssistant() {
             </div>
           )}
           <AnimatePresence initial={false}>
-            {bubbles.map((b) => (
-              <motion.div key={b.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={`flex ${b.who === "vaani" ? "justify-start" : "justify-end"}`}>
+            {bubbles.map((b, i) => (
+              <motion.div key={b.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={`${i < bubbles.length - 4 ? "hidden" : "flex"} ${b.who === "vaani" ? "justify-start" : "justify-end"}`}>
                 <div className={`max-w-[88%] rounded-[20px] px-4 py-3 text-[16px] leading-snug ${b.who === "vaani" ? "rounded-bl-md bg-white text-ink shadow-[var(--shadow-card)]" : b.who === "customer" ? "rounded-br-md bg-amber-soft text-ink" : "rounded-br-md bg-forest text-ivory"}`} data-testid={`bubble-${b.who}`}>
                   {b.who !== "vaani" && (
                     <div className={`mb-1 flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium uppercase tracking-wide ${b.who === "you" ? "text-mint/80" : "text-muted"}`}>
@@ -419,123 +431,125 @@ export function VoiceAssistant() {
         </div>
 
         <AnimatePresence mode="wait">
-          <motion.div key={p.name + (p.name === "reminder_review" ? p.draft.length : "")} initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
-            {p.name === "understanding" && (
+          <motion.div ref={cardRef} className="order-1 scroll-mt-20" key={v.name + (v.name === "reminder_review" ? v.draft.length : "")} initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
+            {v.name === "understanding" && (
               <div className="card flex items-center gap-3 p-4 text-muted"><span className="dot-bounce text-2xl text-leaf"><span>•</span><span>•</span><span>•</span></span> Samajh rahi hoon…</div>
             )}
 
-            {p.name === "confirming" && (
+            {v.name === "confirming" && (
               <div className="card overflow-hidden" data-testid="confirm-card">
-                <div className={`px-5 py-2 text-[12px] font-semibold uppercase tracking-[0.14em] ${p.decision.intent === "add_credit" ? "bg-mint text-forest" : "bg-amber-soft text-ink"}`}>
-                  {p.decision.intent === "add_credit" ? "Udhaar · Add credit" : "Payment jama · Record payment"} {p.decision.newCustomer && "· Naya grahak"}
+                <div className={`px-5 py-2 text-[12px] font-semibold uppercase tracking-[0.14em] ${v.decision.intent === "add_credit" ? "bg-mint text-forest" : "bg-amber-soft text-ink"}`}>
+                  {v.decision.intent === "add_credit" ? "Udhaar · Add credit" : "Payment jama · Record payment"} {v.decision.newCustomer && "· Naya grahak"}
                 </div>
                 <div className="p-5">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <div className="text-[15px] text-muted">{p.decision.customerName}</div>
-                      <div className="font-serif text-[52px] leading-none text-forest" data-testid="confirm-amount">{formatINR(p.decision.amountPaise)}</div>
+                      <div className="text-[15px] text-muted">{v.decision.customerName}</div>
+                      <div className="font-serif text-[52px] leading-none text-forest" data-testid="confirm-amount">{formatINR(v.decision.amountPaise)}</div>
                     </div>
-                    {p.decision.customerId && (
+                    {v.decision.customerId && (
                       <div className="text-right text-sm text-muted">
                         Abhi baaki<br />
-                        <b className="text-ink">{formatINR(balanceOf(data.transactions, p.decision.customerId))}</b> → <b className="text-forest">{formatINR(balanceOf(data.transactions, p.decision.customerId) + (p.decision.intent === "add_credit" ? 1 : -1) * p.decision.amountPaise)}</b>
+                        <b className="text-ink">{formatINR(balanceOf(data.transactions, v.decision.customerId))}</b> → <b className="text-forest">{formatINR(balanceOf(data.transactions, v.decision.customerId) + (v.decision.intent === "add_credit" ? 1 : -1) * v.decision.amountPaise)}</b>
                       </div>
                     )}
                   </div>
-                  <p className="mt-3 text-[17px] text-ink">{p.decision.prompt}</p>
+                  <p className="mt-3 text-[17px] text-ink">{v.decision.prompt}</p>
                   <div className="mt-4 grid grid-cols-2 gap-3">
                     <button onClick={() => handleUtterance("haan", "typed")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-forest text-[18px] font-semibold text-ivory hover:bg-forest-2" data-testid="confirm-yes"><Check className="h-5 w-5" /> Haan · Yes</button>
                     <button onClick={() => handleUtterance("nahi", "typed")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-forest/20 text-[18px] font-semibold text-ink hover:bg-cream" data-testid="confirm-no"><X className="h-5 w-5" /> Nahi · No</button>
                   </div>
-                  <p className="mt-3 text-center text-sm text-muted">Ya mic dabakar &ldquo;haan&rdquo; / &ldquo;nahi&rdquo; boliye</p>
+                  {answerMic}
                 </div>
               </div>
             )}
 
-            {p.name === "clarifying" && (
+            {v.name === "clarifying" && (
               <div className="card border-amber/40 p-5" data-testid="clarify-card">
                 <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-amber"><AlertTriangle className="h-4 w-4" /> Pakka karna hai · Please clarify</div>
-                <p className="mt-2 font-serif text-[30px] leading-tight text-forest">{p.question}</p>
-                {p.options.length > 0 && (
+                <p className="mt-2 font-serif text-[30px] leading-tight text-forest">{v.question}</p>
+                {v.options.length > 0 && (
                   <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-                    {p.options.map((o) => (
+                    {v.options.map((o) => (
                       <button key={o.value} onClick={() => handleUtterance(o.value, "typed", { display: o.label })} className="min-h-14 rounded-2xl border-2 border-forest/15 bg-white px-4 text-[18px] font-semibold text-forest hover:border-leaf hover:bg-mint-2" data-testid="clarify-option">{o.label}</button>
                     ))}
                   </div>
                 )}
-                <p className="mt-3 text-sm text-muted">Mic dabakar jawab dijiye ya type karein.</p>
+                {answerMic}
               </div>
             )}
 
-            {p.name === "reminder_review" && (() => {
-              const c = data.customers.find((x) => x.id === p.customerId);
+            {v.name === "reminder_review" && (() => {
+              const c = data.customers.find((x) => x.id === v.customerId);
               return (
                 <div className="card overflow-hidden" data-testid="reminder-card">
                   <div className="flex items-center justify-between bg-mint px-5 py-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-forest">
-                    <span>Reminder · {LANGUAGES[p.lang].label} · {p.tone === "warm" ? "Warm" : p.tone === "short" ? "Short" : "Extra polite"}</span>
+                    <span>Reminder · {LANGUAGES[v.lang].label} · {v.tone === "warm" ? "Warm" : v.tone === "short" ? "Short" : "Extra polite"}</span>
                     <span>{c?.name}</span>
                   </div>
                   <div className="p-5">
-                    <div className="relative rounded-2xl rounded-tl-md bg-[#e7f3e0] p-4 text-[16.5px] leading-relaxed text-ink" data-testid="reminder-text">{p.draft}</div>
+                    <div className="relative rounded-2xl rounded-tl-md bg-[#e7f3e0] p-4 text-[16.5px] leading-relaxed text-ink" data-testid="reminder-text">{v.draft}</div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {(["hi", "bho", "mr", "ta", "en"] as LangCode[]).map((l) => (
-                        <button key={l} onClick={() => handleUtterance(`${LANGUAGES[l].label} mein`, "typed")} className={`min-h-10 rounded-full px-3 text-sm ${l === p.lang ? "bg-forest text-ivory" : "border border-forest/15 bg-white text-ink hover:bg-mint-2"}`}>{LANGUAGES[l].native}</button>
+                        <button key={l} onClick={() => handleUtterance(`${LANGUAGES[l].label} mein`, "typed")} className={`min-h-10 rounded-full px-3 text-sm ${l === v.lang ? "bg-forest text-ivory" : "border border-forest/15 bg-white text-ink hover:bg-mint-2"}`}>{LANGUAGES[l].native}</button>
                       ))}
                       <button onClick={() => handleUtterance("thoda chhota karo", "typed")} className="min-h-10 rounded-full border border-forest/15 bg-white px-3 text-sm hover:bg-mint-2">Chhota · Shorter</button>
                       <button onClick={() => handleUtterance("aur politely likho", "typed")} className="min-h-10 rounded-full border border-forest/15 bg-white px-3 text-sm hover:bg-mint-2">Aur vinamra · More polite</button>
-                      <button onClick={() => speak(p.draft, p.lang, ttsServer)} className="flex min-h-10 items-center gap-1 rounded-full border border-forest/15 bg-white px-3 text-sm hover:bg-mint-2"><Volume2 className="h-4 w-4" /> Suniye</button>
+                      <button onClick={() => speak(v.draft, v.lang, ttsServer)} className="flex min-h-10 items-center gap-1 rounded-full border border-forest/15 bg-white px-3 text-sm hover:bg-mint-2"><Volume2 className="h-4 w-4" /> Suniye</button>
                     </div>
                     <form onSubmit={(e) => { e.preventDefault(); if (editText.trim()) { const t = editText; setEditText(""); void handleUtterance(t, "typed"); } }} className="mt-3">
                       <label htmlFor="edit" className="sr-only">Edit instruction</label>
                       <input id="edit" value={editText} onChange={(e) => setEditText(e.target.value)} placeholder="Badlav boliye/likhiye: '5 tarikh tak', 'Marathi mein'…" className="min-h-11 w-full rounded-xl border border-forest/15 bg-white px-3 text-[15px] outline-none" />
                     </form>
                     <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-                      <button onClick={() => sendReminder(p, "whatsapp_link")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-[#1f7a4d] text-[17px] font-semibold text-white hover:bg-[#186a42]" data-testid="send-whatsapp"><MessageCircle className="h-5 w-5" /> WhatsApp par bhejo</button>
+                      <button onClick={() => sendReminder(v, "whatsapp_link")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-[#1f7a4d] text-[17px] font-semibold text-white hover:bg-[#186a42]" data-testid="send-whatsapp"><MessageCircle className="h-5 w-5" /> WhatsApp par bhejo</button>
                       <button onClick={() => handleUtterance("haan bhej do", "typed")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-forest text-[17px] font-semibold text-ivory hover:bg-forest-2" data-testid="approve-reminder"><Check className="h-5 w-5" /> Haan, bhejo · Approve</button>
                     </div>
                     <p className="mt-2 text-center text-xs text-muted">&ldquo;Haan&rdquo; = simulated delivery log (no SMS API keys). WhatsApp opens a real chat with the message prefilled.</p>
+                    {answerMic}
                     <button onClick={() => handleUtterance("nahi", "typed")} className="mx-auto mt-1 flex min-h-11 items-center px-4 text-[15px] text-muted underline-offset-4 hover:underline">Rehne do · Cancel</button>
                   </div>
                 </div>
               );
             })()}
 
-            {p.name === "claim_review" && (() => {
-              const c = data.customers.find((x) => x.id === p.claim.customerId);
+            {v.name === "claim_review" && (() => {
+              const c = data.customers.find((x) => x.id === v.claim.customerId);
               return (
                 <div className="card overflow-hidden border-amber/50" data-testid="claim-card">
                   <div className="bg-amber-soft px-5 py-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink">Payment claim · Pending verification</div>
                   <div className="p-5">
-                    <p className="text-[15px] text-muted">{c?.name} ne kaha: <i>&ldquo;{p.claim.transcript}&rdquo;</i></p>
+                    <p className="text-[15px] text-muted">{c?.name} ne kaha: <i>&ldquo;{v.claim.transcript}&rdquo;</i></p>
                     <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-                      <div className="rounded-2xl bg-cream p-3"><dt className="text-[12px] text-muted">Pichhla · Previous</dt><dd className="font-serif text-[26px] text-ink">{formatINR(p.claim.previousBalancePaise)}</dd></div>
-                      <div className="rounded-2xl bg-amber-soft p-3"><dt className="text-[12px] text-muted">Claim</dt><dd className="font-serif text-[26px] text-ink" data-testid="claim-amount">−{formatINR(p.claim.amountPaise)}</dd></div>
-                      <div className="rounded-2xl bg-mint p-3"><dt className="text-[12px] text-muted">Naya · Proposed</dt><dd className="font-serif text-[26px] text-forest" data-testid="claim-proposed">{formatINR(p.claim.proposedBalancePaise)}</dd></div>
+                      <div className="rounded-2xl bg-cream p-3"><dt className="text-[12px] text-muted">Pichhla · Previous</dt><dd className="font-serif text-[26px] text-ink">{formatINR(v.claim.previousBalancePaise)}</dd></div>
+                      <div className="rounded-2xl bg-amber-soft p-3"><dt className="text-[12px] text-muted">Claim</dt><dd className="font-serif text-[26px] text-ink" data-testid="claim-amount">−{formatINR(v.claim.amountPaise)}</dd></div>
+                      <div className="rounded-2xl bg-mint p-3"><dt className="text-[12px] text-muted">Naya · Proposed</dt><dd className="font-serif text-[26px] text-forest" data-testid="claim-proposed">{formatINR(v.claim.proposedBalancePaise)}</dd></div>
                     </dl>
-                    <p className="mt-3 text-[16px] text-ink">Kya aapko {formatINR(p.claim.amountPaise)} mil gaye? Verify karne par hi khata badlega.</p>
+                    <p className="mt-3 text-[16px] text-ink">Kya aapko {formatINR(v.claim.amountPaise)} mil gaye? Verify karne par hi khata badlega.</p>
                     <div className="mt-4 grid grid-cols-2 gap-3">
                       <button onClick={() => handleUtterance("haan", "typed")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-forest text-[17px] font-semibold text-ivory" data-testid="verify-claim"><Check className="h-5 w-5" /> Haan, mil gaye</button>
                       <button onClick={() => handleUtterance("nahi", "typed")} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-forest/20 text-[17px] font-semibold" data-testid="reject-claim"><X className="h-5 w-5" /> Nahi mile</button>
                     </div>
+                    {answerMic}
                   </div>
                 </div>
               );
             })()}
 
-            {(p.name === "done" || p.name === "error") && (
-              <div className={`card flex flex-col gap-3 p-5 ${p.name === "error" ? "border-rose/40 bg-rose-soft/60" : p.tone === "success" ? "border-leaf/30 bg-mint-2" : ""}`} data-testid={p.name === "error" ? "error-card" : "result-card"} role={p.name === "error" ? "alert" : "status"}>
+            {(v.name === "done" || v.name === "error") && (
+              <div className={`card flex flex-col gap-3 p-5 ${v.name === "error" ? "border-rose/40 bg-rose-soft/60" : v.tone === "success" ? "border-leaf/30 bg-mint-2" : ""}`} data-testid={v.name === "error" ? "error-card" : "result-card"} role={v.name === "error" ? "alert" : "status"}>
                 <div className="flex items-start gap-3">
-                  <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${p.name === "error" ? "bg-rose text-white" : "bg-forest text-ivory"}`}>{p.name === "error" ? <AlertTriangle className="h-5 w-5" /> : <Check className="h-5 w-5" />}</span>
-                  <p className="text-[17px] leading-snug text-ink">{p.message}</p>
+                  <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${v.name === "error" ? "bg-rose text-white" : "bg-forest text-ivory"}`}>{v.name === "error" ? <AlertTriangle className="h-5 w-5" /> : <Check className="h-5 w-5" />}</span>
+                  <p className="text-[17px] leading-snug text-ink">{v.message}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {p.name === "error" && (
+                  {v.name === "error" && (
                     <button onClick={onMic} className="flex min-h-11 items-center gap-2 rounded-full bg-forest px-4 text-[15px] text-ivory"><RotateCcw className="h-4 w-4" /> Dobara boliye · Retry</button>
                   )}
-                  {p.name === "error" && !showType && (
+                  {v.name === "error" && !showType && (
                     <button onClick={() => setShowType(true)} className="flex min-h-11 items-center gap-2 rounded-full border border-forest/20 px-4 text-[15px]"><Keyboard className="h-4 w-4" /> Type karein</button>
                   )}
-                  {lastReminderFor && p.name === "done" && !replyFor && (
+                  {lastReminderFor && v.name === "done" && !replyFor && (
                     <button onClick={() => { setReplyFor(lastReminderFor); dispatch({ type: "RESET" }); }} className="flex min-h-11 items-center gap-2 rounded-full bg-amber-soft px-4 text-[15px] font-medium text-ink ring-1 ring-amber/40" data-testid="record-customer-reply">
                       <UserRound className="h-4 w-4" /> Grahak ka jawab record karein · Customer reply
                     </button>
