@@ -163,6 +163,9 @@ export interface ParseResult {
   alternatives: number[];
 }
 
+/** single number words that are also common verbs/fillers ("dila do", "ek baar", "ho") */
+const CONFUSABLE = new Set(["do", "ek", "don", "che", "so", "oru", "ho", "sat", "tin", "elu", "na"].map(canon));
+
 const NON_MONEY_AFTER = new Set(
   ["tarikh", "tareekh", "tarik", "date", "din", "dino", "dinon", "baje", "ghante", "ghanta", "saal", "sal", "mahina", "mahine",
    "kilo", "kg", "kilogram", "gram", "litre", "liter", "packet", "packets", "dozen", "darjan", "baar", "bar", "minute", "hafte", "hafta",
@@ -181,7 +184,7 @@ export function extractAmounts(text: string): AmountGroup[] {
       const next = toks[nextIdx];
       const nonMoney = !rupeeAfter && next && next.k === "other" && NON_MONEY_AFTER.has(canon(next.raw));
       if (value > 0 && !nonMoney)
-        groups.push({ paise: Math.round(value * 100), text: words.join(" "), strong: strong || rupeeAfter || wordNums >= 2 });
+        groups.push({ paise: Math.round(value * 100), text: words.join(" "), strong: strong || rupeeAfter || wordNums >= 2 || (wordNums === 1 && !CONFUSABLE.has(canon(words[0]))) });
     }
     total = 0; cur = 0; mod = 0; active = false; strong = false; words = []; lastKind = null; wordNums = 0;
   };

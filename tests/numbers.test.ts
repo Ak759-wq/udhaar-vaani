@@ -68,9 +68,10 @@ describe("Hinglish number parser", () => {
     expect(amt("Ramesh ji ka kitna baaki hai?")).toBeNull();
   });
 
-  it("weak single words are kept as weak groups", () => {
-    const g = extractAmounts("pachaas udhaar");
-    expect(g[0]).toMatchObject({ paise: 5000, strong: false });
+  it("single number words: clear ones count, confusable ones ('do', 'ek') are weak", () => {
+    expect(extractAmounts("pachaas udhaar")[0]).toMatchObject({ paise: 5000, strong: true });
+    expect(extractAmounts("likh do")[0]).toMatchObject({ paise: 200, strong: false });
+    expect(amt("do rupaye")).toBe(200);
   });
 
   it("ignores quantities and dates", () => {
