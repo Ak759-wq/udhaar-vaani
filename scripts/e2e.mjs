@@ -1,4 +1,4 @@
-// End-to-end acceptance test (12 steps) in headless Chromium with a fake microphone.
+// End-to-end acceptance test (12 steps + v2 features) in headless Chromium with a fake microphone.
 // Requires a running server started with MOCK_PROVIDERS=1 (TEST MODE: transcription mocked at the API layer).
 // Optional second URL: a server with NO keys, to check the "Voice key not set" state + typing fallback.
 // Usage: node scripts/e2e.mjs http://127.0.0.1:3101 [http://127.0.0.1:3000]
@@ -125,9 +125,48 @@ try {
     await speakViaMic();
     await page.waitForFunction(() => document.querySelector("[data-testid=result-card]")?.textContent?.includes("₹1,600 baaki"));
   });
+  await step("v2: daily summary by voice ('Aaj ka hisaab batao') -> card + spoken totals", async () => {
+    await queue(["Aaj ka hisaab batao"]);
+    await speakViaMic();
+    await page.waitForSelector("[data-testid=summary-card]");
+    const t = await text("[data-testid=summary-card]");
+    if (!t.includes("₹2,400")) throw new Error("today's credit missing: " + t);
+    if (!t.includes("Sharma ji")) throw new Error("top dues missing");
+    const said = await page.$$eval("[data-testid=bubble-vaani]", (b) => b.at(-1)?.textContent ?? "");
+    if (!said.includes("Kul baaki")) throw new Error("summary not spoken: " + said);
+  });
+  await step("v2: undo by voice ('galti ho gayi' -> 'haan') adds a reversal, never deletes", async () => {
+    const before = await page.evaluate(() => JSON.parse(localStorage.getItem("udhaar-vaani:v1")).transactions.length);
+    await queue(["galti ho gayi", "haan"]);
+    await speakViaMic();
+    await page.waitForSelector("[data-testid=undo-card]");
+    if (!(await text("[data-testid=undo-card]")).includes("₹800")) throw new Error("undo card should show the verified ₹800 payment");
+    await speakViaMic(900, "[data-testid=answer-mic]");
+    await page.waitForFunction(() => document.querySelector("[data-testid=result-card]")?.textContent?.includes("₹2,400"));
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem("udhaar-vaani:v1")));
+    if (d.transactions.length !== before + 1) throw new Error("expected exactly one reversal entry");
+    const rev = d.transactions.at(-1);
+    if (!rev.reversalOf || rev.type !== "credit" || rev.amountPaise !== 80000) throw new Error("bad reversal " + JSON.stringify(rev));
+    if (!d.transactions.some((t) => t.id === rev.reversalOf)) throw new Error("original entry was deleted");
+  });
+  await step("v2: new customer by voice -> 'Naya grahak banaun?' + spoken phone -> then credit confirm", async () => {
+    await queue(["Verma ji ka teen sau udhaar likho", "nau aath saat chhe paanch char teen do ek shunya", "haan", "haan"]);
+    await speakViaMic();
+    await page.waitForSelector("[data-testid=newcust-card]");
+    if (!(await text("[data-testid=newcust-card]")).includes("Verma ji")) throw new Error("name");
+    await speakViaMic(900, "[data-testid=answer-mic]");
+    await page.waitForFunction(() => document.querySelector("[data-testid=newcust-phone]")?.value === "9876543210");
+    await speakViaMic(900, "[data-testid=answer-mic]");
+    await page.waitForSelector("[data-testid=confirm-card]");
+    if ((await text("[data-testid=confirm-amount]")).trim() !== "₹300") throw new Error("pending amount lost");
+    await speakViaMic(900, "[data-testid=answer-mic]");
+    await page.waitForFunction(() => document.querySelector("[data-testid=result-card]")?.textContent?.includes("₹300"));
+    const v = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem("udhaar-vaani:v1")); const c = d.customers.find((x) => x.name === "Verma ji"); return { c, bal: d.transactions.filter((t) => t.customerId === c?.id).reduce((s, t) => s + (t.type === "credit" ? t.amountPaise : -t.amountPaise), 0) }; });
+    if (!v.c || v.c.phone !== "9876543210" || v.bal !== 30000) throw new Error("customer not saved right: " + JSON.stringify(v));
+  });
   await step("dashboard + profile reflect ledger", async () => {
     await page.goto(base + "/app/customers/cust_sharma", { waitUntil: "networkidle" });
-    if ((await text("[data-testid=profile-balance]")).trim() !== "₹1,600") throw new Error("profile balance");
+    if ((await text("[data-testid=profile-balance]")).trim() !== "₹2,400") throw new Error("profile balance (after undo)");
     const hist = await text("[data-testid=profile-history]");
     if (!hist.includes("verified claim")) throw new Error("no verified claim in history");
     await page.goto(base + "/app/dashboard", { waitUntil: "networkidle" });
@@ -140,6 +179,32 @@ try {
     const u = popup.url();
     if (!u.includes("wa.me/919800000002") && !u.includes("api.whatsapp.com")) throw new Error(u);
   });
+  await step("v2: UPI collect -> settings UPI ID, reminder carries upi://pay link, profile shows QR", async () => {
+    await page.goto(base + "/app/settings", { waitUntil: "networkidle" });
+    await page.fill("[data-testid=upi-input]", "sharmastore@okicici");
+    await page.click("[data-testid=upi-save]");
+    await page.waitForSelector("[data-testid=toast]");
+    await page.goto(base + "/app?remind=cust_sharma", { waitUntil: "networkidle" });
+    await page.waitForSelector("[data-testid=reminder-upi]");
+    const upi = await text("[data-testid=reminder-upi]");
+    if (!upi.includes("upi://pay?pa=sharmastore@okicici") || !upi.includes("am=2400.00") || !upi.includes("cu=INR")) throw new Error(upi);
+    const [popup] = await Promise.all([ctx.waitForEvent("page"), page.click("[data-testid=send-whatsapp]")]);
+    if (!decodeURIComponent(popup.url()).includes("upi://pay?pa=sharmastore@okicici")) throw new Error("WhatsApp text lacks UPI link: " + popup.url());
+    await page.goto(base + "/app/customers/cust_sharma", { waitUntil: "networkidle" });
+    await page.waitForSelector("[data-testid=upi-qr]");
+    const href = await page.getAttribute("[data-testid=upi-link]", "href");
+    if (!href.startsWith("upi://pay?pa=sharmastore@okicici") || !href.includes("am=2400.00")) throw new Error(href);
+  });
+  await step("v2: dashboard ageing + overdue badges + CSV export", async () => {
+    await page.goto(base + "/app/dashboard", { waitUntil: "networkidle" });
+    await page.waitForSelector("[data-testid=ageing-chart]");
+    if (!(await page.$("[data-testid=overdue-badge]"))) throw new Error("no overdue badge");
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-testid=export-csv]")]);
+    const path = await dl.path();
+    const fs = await import("node:fs");
+    const csv = fs.readFileSync(path, "utf8");
+    if (!csv.includes("balance_after_inr") || !csv.includes("reversal")) throw new Error("csv content");
+  });
   await step("mic permission denied -> clear message + typing fallback", async () => {
     const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const p2 = await c2.newPage();
@@ -150,6 +215,28 @@ try {
     if (!(await p2.textContent("[data-testid=error-card]")).includes("permission denied")) throw new Error("msg");
     if (!(await p2.$("[data-testid=typed-input]"))) throw new Error("no typing fallback");
     await c2.close();
+  });
+  await step("v2: installable PWA — manifest + service worker; offline reload opens the khata and typing works", async () => {
+    const m = await (await fetch(base + "/manifest.webmanifest")).json();
+    if (m.start_url !== "/app" || m.display !== "standalone" || !m.icons?.some((i) => i.sizes === "512x512")) throw new Error("manifest");
+    const c4 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p4 = await c4.newPage();
+    await p4.goto(base + "/app", { waitUntil: "networkidle" });
+    await p4.click("[data-testid=seed-demo]");
+    await p4.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await p4.reload({ waitUntil: "networkidle" });
+    await p4.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await c4.setOffline(true);
+    await p4.reload({ waitUntil: "domcontentloaded" });
+    await p4.waitForSelector("[data-testid=offline-banner]");
+    await p4.waitForFunction(() => document.querySelector("[data-testid=status-line]")?.textContent?.includes("Offline"));
+    await p4.click("[data-testid=mic-button]");
+    await p4.waitForSelector("[data-testid=error-card]");
+    if (!(await p4.textContent("[data-testid=error-card]")).includes("type karein")) throw new Error("offline mic message");
+    await p4.fill("[data-testid=typed-input]", "Ramesh ji ka kitna baaki hai?");
+    await p4.click("[data-testid=typed-send]");
+    await p4.waitForFunction(() => document.querySelector("[data-testid=result-card]")?.textContent?.includes("₹850 baaki"));
+    await c4.close();
   });
   if (plainBase) await step("no key: main screen loads, mic shows 'Voice key not set', typing works", async () => {
     const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["microphone"] });
