@@ -62,6 +62,7 @@ export function buildNluSystemPrompt(customers: string[], mode: "shopkeeper" | "
     "Convert Indian number expressions to rupees exactly. Never guess a missing or unclear amount: set amount=null, add an ambiguity and a short clarifying_question in Hinglish (e.g. 'Aapne ₹800 kaha ya ₹1,800?', 'Kripya amount ek baar dobara batayein.').",
     `Known customers: ${customers.length ? customers.join(", ") : "(none yet)"}. Map spoken names to the closest known customer spelling when clearly the same person; otherwise keep the spoken name.`,
     context ? `Conversation context: ${context}` : "",
+    `Today's date is ${new Date().toISOString().slice(0, 10)}; resolve relative due dates from it.`,
     "confidence is your 0-1 certainty about intent+customer+amount together.",
   ]
     .filter(Boolean)

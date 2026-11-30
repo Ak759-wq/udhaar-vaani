@@ -162,7 +162,7 @@ Also try: *"Ramesh ji ka kitna baaki hai?"*, *"Sharma ji ka 800 ya 1800 likho"*,
 ## 6. Testing
 
 ```bash
-npm test            # vitest: 127 unit/API tests
+npm test            # vitest: 128 unit/API tests
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint (next/core-web-vitals)
 npm run build       # next build (standalone output)

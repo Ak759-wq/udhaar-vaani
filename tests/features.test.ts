@@ -93,6 +93,13 @@ describe("due dates and ageing", () => {
       kind: "confirm", amountPaise: 50000, dueDate: "2026-12-15", prompt: "Sharma ji ke khate mein ₹500 15 Dec tak ke liye jod doon?",
     });
   });
+  it("ignores an AI due date that is in the past or far away (model hallucination)", () => {
+    const t = "Sharma ji ka 500 udhaar likho";
+    const nlu = { ...ruleUnderstand(t, customers), engine: "gemini" as const, intent: "add_credit" as const, amount: 500, confidence: 0.95 };
+    const ctx = { customers, txs: [], mode: "shopkeeper" as const, now: NOW };
+    expect(decide({ ...nlu, date: "2023-10-15" }, t, ctx)).toMatchObject({ kind: "confirm", dueDate: undefined });
+    expect(decide({ ...nlu, date: "2026-12-20" }, t, ctx)).toMatchObject({ kind: "confirm", dueDate: "2026-12-20" });
+  });
   it("FIFO ageing buckets and overdue", () => {
     const txs = [
       tx("c1", "credit", 100000, at(2026, 10, 10)), // 51 days, no due date -> overdue after 30-day term

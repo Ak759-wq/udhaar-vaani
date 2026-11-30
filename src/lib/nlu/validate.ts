@@ -4,7 +4,7 @@
  * Golden rule: never silently guess money. Every write goes through an explicit confirmation.
  */
 import {
-  balanceOf, creditLimitWarning, dailySummary, formatINR, lastUndoable, summarySpeech,
+  balanceOf, creditLimitWarning, dailySummary, formatINR, lastUndoable, localDate, summarySpeech,
   type Customer, type DailySummary, type Transaction,
 } from "../ledger";
 import { parseAmount } from "./numbers";
@@ -96,6 +96,14 @@ function resolveCustomer(
   return { newName: newName || undefined };
 }
 
+/** AI-given due dates are only trusted when they are a real date from today up to a year ahead. */
+function plausibleDue(date: string | null, now: Date): string | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const today = localDate(now);
+  const limit = localDate(new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()));
+  return date >= today && date <= limit ? date : null;
+}
+
 /** "naya grahak Verma ji banao" -> "Verma ji" */
 export function newCustomerName(text: string): string | null {
   const m = text.match(/(?:naya|naye|nayi|new)\s+(?:grahak|customer)\s+(.+)/i) ?? text.match(/^(.+?)\s+(?:ko|ka)\s+(?:naya|new)\s+(?:grahak|customer)/i);
@@ -107,7 +115,7 @@ export function newCustomerName(text: string): string | null {
 
 export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, pending: Pending = {}): Decision {
   const now = ctx.now ?? new Date();
-  const dueDate = pending.dueDate ?? parseDueDate(transcript, now) ?? (nlu.date && /^\d{4}-\d{2}-\d{2}$/.test(nlu.date) ? nlu.date : null) ?? undefined;
+  const dueDate = pending.dueDate ?? parseDueDate(transcript, now) ?? plausibleDue(nlu.date, now) ?? undefined;
   const parsed = parseAmount(stripDueDate(transcript, now));
   const rule = ruleIntent(transcript, ctx.mode);
 
