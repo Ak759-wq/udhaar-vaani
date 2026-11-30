@@ -3,8 +3,12 @@
  * against the deterministic parsers and the ledger, and decides the next conversational step.
  * Golden rule: never silently guess money. Every write goes through an explicit confirmation.
  */
-import { balanceOf, formatINR, type Customer, type Transaction } from "../ledger";
+import {
+  balanceOf, creditLimitWarning, dailySummary, formatINR, lastUndoable, summarySpeech,
+  type Customer, type DailySummary, type Transaction,
+} from "../ledger";
 import { parseAmount } from "./numbers";
+import { dueLabel, parseDueDate, stripDueDate } from "./dates";
 import { bestMatches, findCustomerInText, guessNameFromText } from "./names";
 import { ruleIntent } from "./rules";
 import type { Intent, NluResult } from "./schema";
@@ -19,6 +23,8 @@ export interface Pending {
   amountPaise?: number;
   /** customer we asked "Kya aap X ki baat kar rahe hain?" about */
   suggestedCustomerId?: string;
+  /** YYYY-MM-DD due date spoken with a credit */
+  dueDate?: string;
 }
 
 export type ClarifyReason = "amount" | "amount_choice" | "customer" | "customer_choice" | "intent";
@@ -32,7 +38,15 @@ export type Decision =
       newCustomer: boolean;
       amountPaise: number;
       prompt: string;
+      dueDate?: string;
+      /** credit-limit warning, shown and spoken on the confirm card (does not block) */
+      warning?: string;
     }
+  | { kind: "new_customer"; name: string; speech: string; pending: Pending }
+  | { kind: "undo"; tx: Transaction; customerName: string; speech: string }
+  | { kind: "summary"; summary: DailySummary; speech: string }
+  | { kind: "bulk"; customerIds: string[]; speech: string }
+  | { kind: "statement"; customerId: string; speech: string }
   | { kind: "clarify"; reason: ClarifyReason; question: string; options: { label: string; value: string }[]; pending: Pending }
   | { kind: "balance"; customerId: string; balancePaise: number; speech: string }
   | { kind: "reminder"; customerId: string; speech: string }
@@ -45,6 +59,9 @@ export interface DecideContext {
   mode: "shopkeeper" | "customer";
   /** in customer-reply mode, the customer whose reply is being recorded */
   customerId?: string;
+  /** offer "Naya grahak 'X' banaun?" (with phone + language) instead of silently opening a new khata */
+  offerNewCustomer?: boolean;
+  now?: Date;
 }
 
 const MONEY: Intent[] = ["add_credit", "record_payment", "customer_payment_claim"];
@@ -53,11 +70,12 @@ const WEAK_MATCH = 0.6;
 
 const rs = (p: number) => formatINR(p);
 
-export function confirmPrompt(intent: "add_credit" | "record_payment", name: string, paise: number, isNew: boolean): string {
+export function confirmPrompt(intent: "add_credit" | "record_payment", name: string, paise: number, isNew: boolean, dueDate?: string): string {
+  const due = dueDate ? ` ${dueLabel(dueDate)} tak ke liye` : "";
   if (intent === "add_credit")
     return isNew
-      ? `${name} naye grahak hain. Naya khata kholkar ${rs(paise)} jod doon?`
-      : `${name} ke khate mein ${rs(paise)} jod doon?`;
+      ? `${name} naye grahak hain. Naya khata kholkar ${rs(paise)}${due} jod doon?`
+      : `${name} ke khate mein ${rs(paise)}${due} jod doon?`;
   return `${name} se ${rs(paise)} jama kar loon?`;
 }
 
@@ -78,8 +96,19 @@ function resolveCustomer(
   return { newName: newName || undefined };
 }
 
+/** "naya grahak Verma ji banao" -> "Verma ji" */
+export function newCustomerName(text: string): string | null {
+  const m = text.match(/(?:naya|naye|nayi|new)\s+(?:grahak|customer)\s+(.+)/i) ?? text.match(/^(.+?)\s+(?:ko|ka)\s+(?:naya|new)\s+(?:grahak|customer)/i);
+  if (!m) return guessNameFromText(text);
+  const rest = m[1].replace(/\b(banao|banaiye|banayein|jodo|jod do|add karo|add|karo|kholo|hai|hain|ka|ki|ke|khata|please|ji haan)\b/gi, " ").replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  if (!rest) return null;
+  return rest.split(" ").slice(0, 3).map((w, i) => (i === 0 || !["ji", "aunty", "bhai", "anna", "kaka", "didi", "bhaiya"].includes(w.toLowerCase()) ? w.charAt(0).toUpperCase() + w.slice(1) : w.toLowerCase())).join(" ");
+}
+
 export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, pending: Pending = {}): Decision {
-  const parsed = parseAmount(transcript);
+  const now = ctx.now ?? new Date();
+  const dueDate = pending.dueDate ?? parseDueDate(transcript, now) ?? (nlu.date && /^\d{4}-\d{2}-\d{2}$/.test(nlu.date) ? nlu.date : null) ?? undefined;
+  const parsed = parseAmount(stripDueDate(transcript, now));
   const rule = ruleIntent(transcript, ctx.mode);
 
   // ---------- intent ----------
@@ -117,6 +146,31 @@ export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, p
       options: [],
       pending: { ...pending },
     };
+  }
+
+  // ---------- intents that need no amount ----------
+  if (intent === "undo" && ctx.mode === "shopkeeper") {
+    const tx = lastUndoable(ctx.txs);
+    if (!tx) return { kind: "info", speech: "Cancel karne ke liye koi nayi entry nahi mili." };
+    const name = ctx.customers.find((c) => c.id === tx.customerId)?.name ?? "Grahak";
+    const what = tx.type === "credit" ? `${rs(tx.amountPaise)} udhaar` : `${rs(tx.amountPaise)} jama`;
+    return { kind: "undo", tx, customerName: name, speech: `Pichhli entry: ${name} — ${what}. Ise cancel kar doon?` };
+  }
+  if (intent === "daily_summary" && ctx.mode === "shopkeeper") {
+    const summary = dailySummary(ctx.customers, ctx.txs, now);
+    return { kind: "summary", summary, speech: summarySpeech(summary) };
+  }
+  if (intent === "bulk_reminder" && ctx.mode === "shopkeeper") {
+    const ids = ctx.customers.filter((c) => balanceOf(ctx.txs, c.id) > 0).map((c) => c.id);
+    if (!ids.length) return { kind: "info", speech: "Kisi ka baaki nahi hai — reminder ki zaroorat nahi." };
+    return { kind: "bulk", customerIds: ids, speech: `${ids.length} grahakon ke liye reminder taiyaar hain. Ek-ek karke bhejein, ya 'haan' boliye sabko bhejne ke liye.` };
+  }
+  if (intent === "add_customer" && ctx.mode === "shopkeeper") {
+    const spoken = pending.customerName ?? newCustomerName(transcript) ?? nlu.customer;
+    if (!spoken) return { kind: "clarify", reason: "customer", question: "Naye grahak ka naam batayein.", options: [], pending: { ...pending, intent } };
+    const existing = bestMatches(spoken, ctx.customers)[0];
+    if (existing && existing.score >= 0.95) return { kind: "info", speech: `${existing.item.name} pehle se khate mein hain.` };
+    return { kind: "new_customer", name: spoken, speech: `Naya grahak '${spoken}' banaun? Chahein to phone number aur bhasha bhi bata dijiye.`, pending: {} };
   }
 
   // ---------- customer ----------
@@ -158,6 +212,9 @@ export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, p
       bal > 0 ? `${customer.name} ka ${rs(bal)} baaki hai.` : bal < 0 ? `${customer.name} ka ${rs(-bal)} advance jama hai.` : `${customer.name} ka koi baaki nahi hai. Khata saaf hai!`;
     return { kind: "balance", customerId: customer.id, balancePaise: bal, speech };
   }
+  if (intent === "share_statement" && customer) {
+    return { kind: "statement", customerId: customer.id, speech: `${customer.name} ka statement taiyaar hai. WhatsApp par bhej sakte hain.` };
+  }
   if (intent === "send_reminder" && customer) {
     const bal = balanceOf(ctx.txs, customer.id);
     if (bal <= 0) return { kind: "info", speech: `${customer.name} ka koi baaki nahi hai, reminder ki zaroorat nahi.` };
@@ -167,7 +224,7 @@ export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, p
 
   // ---------- amount (never guess) ----------
   const name = customer?.name ?? newName!;
-  const base: Pending = { ...pending, intent, customerId: customer?.id, customerName: name, newCustomer: !customer };
+  const base: Pending = { ...pending, intent, customerId: customer?.id, customerName: name, newCustomer: !customer, dueDate };
   if (parsed.ambiguous) {
     return {
       kind: "clarify",
@@ -210,7 +267,20 @@ export function decide(nlu: NluResult, transcript: string, ctx: DecideContext, p
     };
   }
   const i = intent as "add_credit" | "record_payment";
-  return { kind: "confirm", intent: i, customerId: customer?.id ?? null, customerName: name, newCustomer: !customer, amountPaise: amount, prompt: confirmPrompt(i, name, amount, !customer) };
+  if (!customer && ctx.offerNewCustomer && i === "add_credit") {
+    return {
+      kind: "new_customer",
+      name,
+      speech: `'${name}' khate mein nahi hain. Naya grahak '${name}' banaun? Chahein to phone number aur bhasha bhi bata dijiye.`,
+      pending: { ...base, customerName: name, newCustomer: false, amountPaise: amount },
+    };
+  }
+  const due = i === "add_credit" ? dueDate : undefined;
+  const warning = customer && i === "add_credit" ? creditLimitWarning(customer, ctx.txs, amount) ?? undefined : undefined;
+  return {
+    kind: "confirm", intent: i, customerId: customer?.id ?? null, customerName: name, newCustomer: !customer, amountPaise: amount,
+    prompt: confirmPrompt(i, name, amount, !customer, due) + (warning ? ` ${warning}` : ""), dueDate: due, warning,
+  };
 }
 
 function safeAmount(nlu: NluResult, parsed: ReturnType<typeof parseAmount>): number | null {

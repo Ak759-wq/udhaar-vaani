@@ -4,6 +4,7 @@
  * chat model is unreachable. It never invents an amount: amounts come only from parseAmount.
  */
 import { parseAmount } from "./numbers";
+import { parseDueDate, stripDueDate } from "./dates";
 import { findCustomerInText, guessNameFromText, normName } from "./names";
 import type { Intent, NluResult } from "./schema";
 
@@ -29,10 +30,26 @@ export function yesNo(text: string): "confirm" | "deny" | null {
   return null;
 }
 
+// matched on normName() output: lowercase, doubled letters collapsed (aaj -> aj, hisaab -> hisab, summary -> sumary)
+const UNDO_RE = /(^|\s)(galti|galati|undo|pichli entry|pichhli entry|pichle entry|last entry|akhri entry|aakhri entry|entry (cancel|hatao|hata do|mitao|mita do|vapas|delete|undo))(\s|$)/;
+const SUMMARY_RE = /(^|\s)(aj ka hisab|aj ka hisaab|aj ka sumary|aj ki report|aj ka khata|aj kitna (mila|aya|udhar)|din ka hisab|todays sumary|today s sumary|today sumary|daily sumary|sumary of today|aj ka total)(\s|$)/;
+const BULK_RE = /(^|\s)(sabko|sab ko|sabhi ko|sabhiko|sare grahakon ko|sab grahakon ko|everyone|all customers|bulk)(\s|$)/;
+const STATEMENT_RE = /(^|\s)(statement|bahi khata bhejo|khata bhejo|khata share|hisab bhejo|hisab share|parchi bhejo)(\s|$)/;
+const NEWCUST_RE = /(^|\s)(naya grahak|naye grahak|nayi grahak|new customer|naya customer|grahak jodo|grahak banao|grahak add)(\s|$)/;
+
 export function ruleIntent(text: string, mode: "shopkeeper" | "customer" = "shopkeeper"): Intent {
   const t = normName(text);
+  if (mode === "shopkeeper") {
+    if (UNDO_RE.test(t) || /गलती|पिछली एंट्री/.test(text)) return "undo";
+    if (SUMMARY_RE.test(t) || /आज का हिसाब/.test(text)) return "daily_summary";
+  }
   const yn = yesNo(text);
   if (yn) return yn;
+  if (mode === "shopkeeper") {
+    if (NEWCUST_RE.test(t) || /नया ग्राहक/.test(text)) return "add_customer";
+    if (STATEMENT_RE.test(t)) return "share_statement";
+    if (BULK_RE.test(t) && (has(t, ["yad", "reminder", "remind", "tagada", "message", "msg"]) || /याद|रिमाइंडर/.test(text))) return "bulk_reminder";
+  }
   const devaPaid = /(दे दिए|दे दिया|भेज दिए|जमा|चुका)/.test(text);
   if (mode === "customer" || has(t, ["maine", "mene", "humne", "hamne", "nan", "naan"]) ) {
     if (has(t, ["de diye", "de diya", "de dia", "bhej diye", "bhej diya", "paid", "pay kar diya", "kar diya", "chuka diya", "jama kar diya", "de dihni", "de dele", "dile", "kuduthen", "koduthen"]) || devaPaid)
@@ -68,7 +85,7 @@ export function ruleUnderstand(
   mode: "shopkeeper" | "customer" = "shopkeeper",
 ): NluResult {
   const intent = ruleIntent(text, mode);
-  const p = parseAmount(text);
+  const p = parseAmount(stripDueDate(text));
   const match = findCustomerInText(text, customers);
   // keep the spoken name unless it's a confident match, so validation can ask "Kya aap X ki baat kar rahe hain?"
   const customer = match && match.score >= 0.86 ? match.item.name : guessNameFromText(text) ?? match?.item.name ?? null;
@@ -83,7 +100,7 @@ export function ruleUnderstand(
     intent,
     customer,
     amount: strongWeak != null ? strongWeak / 100 : null,
-    date: null,
+    date: parseDueDate(text),
     language: detectLang(text),
     confidence: intent === "unknown" ? 0.2 : match && match.score < 0.9 ? 0.6 : 0.75,
     ambiguities,
