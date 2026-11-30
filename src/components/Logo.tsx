@@ -15,7 +15,7 @@ export function Logo({ href = "/" }: { href?: string }) {
   return (
     <Link href={href} className="flex items-center gap-2.5 rounded-xl" aria-label="Udhaar Vaani home">
       <LogoMark />
-      <span className="font-serif text-[26px] leading-none tracking-tight text-forest">
+      <span className="font-serif text-[25px] leading-none text-forest whitespace-nowrap">
         Udhaar <span className="italic text-leaf">Vaani</span>
       </span>
     </Link>

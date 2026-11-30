@@ -1,14 +1,16 @@
 "use client";
-import { Loader2, Mic, Square } from "lucide-react";
+import { Loader2, Mic, Square, WifiOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-export type MicVisual = "idle" | "listening" | "processing" | "disabled";
+export type MicVisual = "idle" | "listening" | "processing" | "disabled" | "offline";
 
 export function MicButton({ state, onPress, label }: { state: MicVisual; onPress: () => void; label: string }) {
   const listening = state === "listening";
   const processing = state === "processing";
+  const off = state === "offline";
   return (
-    <div className="relative flex h-[188px] w-[188px] items-center justify-center md:h-[220px] md:w-[220px]">
+    <div className="relative flex h-[200px] w-[200px] items-center justify-center md:h-[232px] md:w-[232px]">
+      {!off && <span className="glow absolute inset-0 rounded-full" style={{ background: "radial-gradient(circle, rgb(79 122 90 / 0.28) 0%, rgb(220 235 220 / 0.35) 45%, transparent 70%)" }} aria-hidden />}
       {listening && (
         <>
           <span className="pulse-ring absolute inset-6 rounded-full bg-leaf/35" />
@@ -16,7 +18,7 @@ export function MicButton({ state, onPress, label }: { state: MicVisual; onPress
           <span className="pulse-ring delay2 absolute inset-6 rounded-full bg-leaf/25" />
         </>
       )}
-      {!listening && !processing && <span className="breathe absolute inset-3 rounded-full bg-mint/70" />}
+      {!listening && !processing && !off && <span className="breathe absolute inset-5 rounded-full bg-mint/80 ring-1 ring-forest/5" />}
       {processing && (
         <svg className="absolute inset-2 h-[calc(100%-16px)] w-[calc(100%-16px)] animate-spin [animation-duration:2.4s]" viewBox="0 0 100 100" aria-hidden>
           <circle cx="50" cy="50" r="46" fill="none" stroke="#4f7a5a" strokeWidth="2.5" strokeDasharray="60 230" strokeLinecap="round" />
@@ -30,11 +32,11 @@ export function MicButton({ state, onPress, label }: { state: MicVisual; onPress
         aria-pressed={listening}
         data-testid="mic-button"
         className={`relative z-10 flex h-[132px] w-[132px] items-center justify-center rounded-full text-ivory shadow-[0_18px_40px_-10px_rgba(31,59,44,0.55)] transition active:scale-95 md:h-[152px] md:w-[152px] ${
-          listening ? "bg-rose" : "bg-forest hover:bg-forest-2"
+          listening ? "bg-rose" : off ? "bg-muted" : "bg-forest hover:bg-forest-2"
         } disabled:cursor-not-allowed disabled:opacity-80`}
       >
         <span className="absolute inset-2 rounded-full border border-ivory/15" />
-        {processing ? <Loader2 className="h-12 w-12 animate-spin" aria-hidden /> : listening ? <Square className="h-11 w-11 fill-current" aria-hidden /> : <Mic className="h-14 w-14" strokeWidth={1.8} aria-hidden />}
+        {off ? <WifiOff className="h-12 w-12" strokeWidth={1.8} aria-hidden /> : processing ? <Loader2 className="h-12 w-12 animate-spin" aria-hidden /> : listening ? <Square className="h-11 w-11 fill-current" aria-hidden /> : <Mic className="h-14 w-14" strokeWidth={1.8} aria-hidden />}
       </button>
     </div>
   );
