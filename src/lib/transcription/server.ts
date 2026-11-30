@@ -1,9 +1,10 @@
 /**
- * Server-side Whisper (OpenAI whisper-1 or Groq whisper-large-v3-turbo; same OpenAI-compatible API).
+ * Alternative server engine: Whisper (OpenAI whisper-1 or Groq whisper-large-v3-turbo; same OpenAI-compatible API).
  * Called only from /api/transcribe. API keys never reach the browser.
  */
 import { sttEndpoint } from "../providers/config";
 import { languageNameToCode, whisperPrompt } from "./shared";
+import { TranscriptionError } from "./errors";
 
 export interface ServerTranscript {
   text: string;
@@ -12,11 +13,7 @@ export interface ServerTranscript {
   engine: string;
 }
 
-export class TranscriptionError extends Error {
-  constructor(public code: "not_configured" | "upstream" | "bad_audio", message: string, public status = 500) {
-    super(message);
-  }
-}
+export { TranscriptionError };
 
 export async function transcribeOnServer(
   audio: Blob,
@@ -40,8 +37,9 @@ export async function transcribeOnServer(
   try {
     res = await fetchImpl(ep.url, { method: "POST", headers: { Authorization: `Bearer ${ep.key}` }, body: form });
   } catch {
-    throw new TranscriptionError("upstream", "Could not reach the speech service. Check the internet connection.", 502);
+    throw new TranscriptionError("network", "Could not reach the speech service. Check the internet connection.", 502);
   }
+  if (res.status === 429) throw new TranscriptionError("quota", "Voice service ki limit abhi poori ho gayi hai. Thodi der baad boliye — tab tak type kar sakte hain.", 429);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     const status = res.status === 400 ? 422 : 502;

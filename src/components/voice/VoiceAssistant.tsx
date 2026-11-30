@@ -3,7 +3,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowRight, Check, Download, Keyboard, MessageCircle, Mic, RotateCcw, Send, Sparkles, UserRound, Volume2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, KeyRound, Keyboard, MessageCircle, Mic, RotateCcw, Send, Sparkles, UserRound, Volume2, X } from "lucide-react";
 import { MicButton, Waveform, type MicVisual } from "./MicButton";
 import { flowReducer, initialFlow, answeringPhase, type FlowState, type Phase } from "@/lib/flow/machine";
 import { decide, applyClarification, emptyNlu, type Decision } from "@/lib/nlu/validate";
@@ -14,7 +14,6 @@ import { buildReminder, interpretEdit } from "@/lib/reminders";
 import { whatsappLink, makeDelivery } from "@/lib/messaging";
 import { VoiceRecorder, MicError } from "@/lib/transcription/recorder";
 import { transcribe, SttError } from "@/lib/transcription";
-import { loadBrowserWhisper, isModelReady, onDownloadProgress, WHISPER_MODELS, wasModelDownloadedBefore, type DownloadProgress } from "@/lib/transcription/browser";
 import { LANG_LABEL } from "@/lib/transcription/shared";
 import { speak, stopSpeaking } from "@/lib/tts";
 import { actions, getState, useAppData, useHydrated } from "@/lib/store";
@@ -37,9 +36,7 @@ export function VoiceAssistant() {
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [typed, setTyped] = useState("");
   const [showType, setShowType] = useState(false);
-  const [download, setDownload] = useState<DownloadProgress | null>(null);
-  const [modelLoading, setModelLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [keyNudge, setKeyNudge] = useState(false);
   const [replyFor, setReplyFor] = useState<string | null>(params.get("reply"));
   const [lastReminderFor, setLastReminderFor] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
@@ -47,7 +44,8 @@ export function VoiceAssistant() {
   const cardRef = useRef<HTMLDivElement>(null);
 
   const settings = data.settings;
-  const serverStt = !!health?.stt.server;
+  /** true only once health has loaded and says no speech engine is configured */
+  const voiceMissing = !!health && !health.stt.configured;
   const ttsServer = health?.tts.engine === "openai";
 
   const say = useCallback(
@@ -58,8 +56,6 @@ export function VoiceAssistant() {
     [settings.shopkeeperLang, settings.voiceOutput, ttsServer],
   );
   const addBubble = (b: Omit<Bubble, "id">) => setBubbles((x) => [...x.slice(-7), { ...b, id: ++bubbleId.current }]);
-
-  useEffect(() => onDownloadProgress(setDownload), []);
 
   // deep link from a customer profile: /app?remind=<id>
   const remindHandled = useRef(false);
@@ -73,24 +69,10 @@ export function VoiceAssistant() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, hydrated, health]);
 
-  // pre-warm the in-browser model if it was downloaded before (instant from cache)
+  // no speech key on the server: keep the typing box open so the app stays fully usable
   useEffect(() => {
-    if (!health || serverStt) return;
-    if (wasModelDownloadedBefore(settings.whisperModel) && !isModelReady(settings.whisperModel)) {
-      setModelLoading(true);
-      loadBrowserWhisper(settings.whisperModel).catch(() => {}).finally(() => setModelLoading(false));
-    }
-  }, [health, serverStt, settings.whisperModel]);
-
-  const ensureModel = useCallback(() => {
-    if (serverStt || isModelReady(settings.whisperModel) || modelLoading) return;
-    setModelLoading(true);
-    setLoadError(null);
-    loadBrowserWhisper(settings.whisperModel)
-      // don't interrupt an ongoing recording; the transcription step reports the failure
-      .catch((e) => setLoadError(`Whisper model download failed: ${(e as Error).message}. Internet check karein ya type karein.`))
-      .finally(() => setModelLoading(false));
-  }, [serverStt, settings.whisperModel, modelLoading]);
+    if (voiceMissing) setShowType(true);
+  }, [voiceMissing]);
 
   // ---------------- core: handle an utterance (spoken or typed) ----------------
   const ctxFor = (mode: "shopkeeper" | "customer", customerId?: string) => {
@@ -250,7 +232,12 @@ export function VoiceAssistant() {
     const st = flowRef.current.phase.name;
     if (st === "listening") return stopAndTranscribe();
     stopSpeaking();
-    ensureModel();
+    if (voiceMissing) {
+      setShowType(true);
+      setKeyNudge(true);
+      setTimeout(() => (document.getElementById("typed") as HTMLInputElement | null)?.focus(), 50);
+      return;
+    }
     const rec = new VoiceRecorder();
     try {
       await rec.start();
@@ -280,8 +267,6 @@ export function VoiceAssistant() {
         localStorage.setItem("uv:test-transcripts", JSON.stringify(q));
       }
       const r = await transcribe(recording, {
-        serverEngine: serverStt,
-        model: settings.whisperModel,
         language: settings.sttLanguage,
         customers: getState().customers.map((c) => c.name),
         mockTranscript,
@@ -289,7 +274,7 @@ export function VoiceAssistant() {
       await handleUtterance(r.text, "voice", { language: r.language, engine: r.engine });
     } catch (e) {
       const msg = e instanceof SttError || e instanceof MicError ? e.message : "Transcription failed. Dobara boliye ya type karein.";
-      if (e instanceof SttError && e.code === "network") setShowType(true);
+      if (e instanceof SttError && ["network", "quota", "not_configured", "engine"].includes(e.code)) setShowType(true);
       dispatch({ type: "ERROR", message: msg });
     }
   }
@@ -312,30 +297,30 @@ export function VoiceAssistant() {
   const v: Phase = (p.name === "listening" || p.name === "transcribing") && flow.awaiting ? flow.awaiting : p;
   const answerMic = (
     <button type="button" onClick={onMic} disabled={p.name === "transcribing" || p.name === "understanding"} className={`mx-auto mt-3 flex min-h-12 items-center gap-2 rounded-full px-5 text-[15px] font-medium ${p.name === "listening" ? "bg-rose text-white" : "bg-mint text-forest hover:bg-mint/70"}`} data-testid="answer-mic">
-      <Mic className="h-4 w-4" /> {p.name === "listening" ? "Rokein · Stop" : p.name === "transcribing" ? "Whisper likh raha hai…" : "Bolkar jawab dein · Answer by voice"}
+      <Mic className="h-4 w-4" /> {p.name === "listening" ? "Rokein · Stop" : p.name === "transcribing" ? "Likh rahi hoon…" : "Bolkar jawab dein · Answer by voice"}
     </button>
   );
   const visual: MicVisual = p.name === "listening" ? "listening" : p.name === "transcribing" || p.name === "understanding" ? "processing" : "idle";
   const replyCustomer = replyFor ? data.customers.find((c) => c.id === replyFor) : null;
-  const waitingModel = !serverStt && modelLoading && p.name === "transcribing";
   const answeringNow = answeringPhase(flow);
 
   const statusLine =
     p.name === "listening"
       ? replyCustomer ? `Grahak bol rahe hain… · Recording ${replyCustomer.name}'s reply` : "Sun rahi hoon… boliye · Listening"
       : p.name === "transcribing"
-        ? waitingModel ? "Whisper model taiyaar ho raha hai… · Preparing Whisper" : "Whisper likh raha hai… · Transcribing"
+        ? "Likh rahi hoon… · Transcribing"
         : p.name === "understanding"
           ? "Samajh rahi hoon… · Understanding"
           : answeringNow
             ? "Jawab dene ke liye mic dabayein · Tap to answer"
+            : voiceMissing ? "Voice key not set · Abhi type karein"
             : replyCustomer ? `Mic dabakar ${replyCustomer.name} ka jawab record karein` : "Mic dabayein aur boliye · Tap & speak";
 
   return (
     <div className="mx-auto grid max-w-5xl gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10">
       <section className="flex flex-col items-center" aria-label="Voice assistant">
         {/* engine status / config */}
-        <EngineChip health={health} offline={offline} serverStt={serverStt} model={settings.whisperModel} />
+        <EngineChip health={health} offline={offline} />
 
         {!hydrated ? null : data.customers.length === 0 && !data.seeded ? (
           <div className="card mt-4 w-full max-w-md p-4 text-center">
@@ -364,18 +349,16 @@ export function VoiceAssistant() {
         </div>
         <Waveform analyser={analyser} active={p.name === "listening"} />
 
-        {download && !download.done && modelLoading && download.total > 0 && (
-          <div className="mt-3 w-full max-w-sm" data-testid="model-progress">
-            <div className="mb-1 flex items-center justify-between text-sm text-muted">
-              <span className="flex items-center gap-1.5"><Download className="h-4 w-4" /> Downloading Whisper model, ~{WHISPER_MODELS[settings.whisperModel].approxMB} MB, once</span>
-              <span>{Math.round((download.loaded / download.total) * 100)}%</span>
+        {voiceMissing && (
+          <div className={`mt-3 w-full max-w-md rounded-2xl border px-4 py-3 text-[14.5px] text-ink ${keyNudge ? "border-amber/60 bg-amber-soft" : "border-forest/10 bg-cream/80"}`} role="status" data-testid="no-voice-key">
+            <div className="flex items-start gap-2">
+              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+              <span>
+                <b>Voice key not set</b> — add <code className="rounded bg-white/70 px-1">GEMINI_API_KEY</code> (free at{" "}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="underline">aistudio.google.com/apikey</a>). You can type meanwhile.
+              </span>
             </div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-sand"><div className="h-full rounded-full bg-leaf transition-all" style={{ width: `${(download.loaded / download.total) * 100}%` }} /></div>
           </div>
-        )}
-
-        {loadError && p.name !== "listening" && (
-          <p className="mt-2 max-w-sm rounded-xl bg-rose-soft px-3 py-2 text-center text-sm text-ink" role="alert">{loadError}</p>
         )}
 
         {/* typing fallback */}
@@ -572,17 +555,19 @@ export function VoiceAssistant() {
   );
 }
 
-function EngineChip({ health, offline, serverStt, model }: { health: ReturnType<typeof useHealth>["health"]; offline: boolean; serverStt: boolean; model: "base" | "small" }) {
+function EngineChip({ health, offline }: { health: ReturnType<typeof useHealth>["health"]; offline: boolean }) {
   if (offline)
     return (
       <div className="flex items-center gap-2 rounded-full bg-rose-soft px-4 py-2 text-sm text-ink" role="alert">
         <AlertTriangle className="h-4 w-4 text-rose" /> Server se connect nahi ho paaye · Offline — typing + local rules still work
       </div>
     );
+  const tag = !health ? "Voice" : health.stt.engine === "gemini" ? "Google" : health.stt.engine === "mock" ? "Test" : health.stt.configured ? "Whisper" : "No key";
+  const label = !health ? "checking…" : health.stt.engine === "gemini" ? `Gemini speech-to-text · ${health.stt.model}` : health.stt.configured ? health.stt.label : "Voice key not set · typing works";
   return (
     <Link href="/app/settings" className="inline-flex items-center gap-2 rounded-full border border-forest/12 bg-white/80 py-1.5 pl-1.5 pr-4 text-[13.5px] text-ink/80 shadow-[var(--shadow-card)] hover:bg-mint-2" data-testid="engine-chip">
-      <span className="rounded-full bg-mint px-2.5 py-0.5 text-[12px] font-semibold text-forest">Whisper</span>
-      {health ? (serverStt ? health.stt.label : `${WHISPER_MODELS[model].label} · in-browser, free`) : "checking…"}
+      <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${health && !health.stt.configured ? "bg-amber-soft text-ink" : "bg-mint text-forest"}`}>{tag}</span>
+      {label}
     </Link>
   );
 }

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { providerConfig } from "@/lib/providers/config";
-import { transcribeOnServer, TranscriptionError } from "@/lib/transcription/server";
+import { transcribeOnServer } from "@/lib/transcription/server";
+import { transcribeWithGemini } from "@/lib/transcription/gemini";
+import { TranscriptionError } from "@/lib/transcription/errors";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,15 +34,24 @@ export async function POST(req: Request) {
     const text = String(form.get("mockTranscript") ?? "Sharma ji ka do hazaar chaar sau udhaar hai");
     return NextResponse.json({ text, language: "hi", duration: null, engine: "mock", mock: true });
   }
-  if (cfg.stt === "browser-whisper") {
+  if (cfg.stt === "none") {
     return NextResponse.json(
-      { error: "not_configured", engine: "browser-whisper", message: "No server speech key set. The app transcribes with Whisper in the browser instead." },
+      {
+        error: "not_configured",
+        engine: "none",
+        message: "Voice key not set — add GEMINI_API_KEY (free at aistudio.google.com/apikey). You can type meanwhile.",
+      },
       { status: 503 },
     );
   }
   try {
-    const ext = type.includes("mp4") || type.includes("m4a") ? "m4a" : type.includes("wav") ? "wav" : type.includes("ogg") ? "ogg" : "webm";
-    const r = await transcribeOnServer(file, `speech.${ext}`, { language, customers });
+    let r;
+    if (cfg.stt === "gemini") {
+      r = await transcribeWithGemini(file, { language, customers });
+    } else {
+      const ext = type.includes("mp4") || type.includes("m4a") ? "m4a" : type.includes("wav") ? "wav" : type.includes("ogg") ? "ogg" : "webm";
+      r = await transcribeOnServer(file, `speech.${ext}`, { language, customers });
+    }
     if (!r.text) return NextResponse.json({ error: "empty", message: "Kuch sunai nahi diya. Kripya dobara boliye." }, { status: 422 });
     return NextResponse.json(r);
   } catch (e) {

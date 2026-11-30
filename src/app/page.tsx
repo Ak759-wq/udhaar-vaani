@@ -50,7 +50,7 @@ export default function Landing() {
               Bolo, aur khata <em className="text-leaf">likh gaya.</em>
             </h1>
             <p className="mt-6 max-w-[540px] font-serif text-[22px] leading-[1.35] text-ink/70 md:text-[24px]">
-              Speak udhaar in Hindi, Bhojpuri, Marathi, Tamil or English. Udhaar Vaani listens with Whisper, confirms every rupee, and sends polite reminders — so collecting feels as easy as recording.
+              Speak udhaar in Hindi, Bhojpuri, Marathi, Tamil or English. Udhaar Vaani listens with Google Gemini speech-to-text, confirms every rupee, and sends polite reminders — so collecting feels as easy as recording.
             </p>
             <div className="mt-9 flex flex-wrap gap-3.5">
               <Link href="/app" className="flex min-h-14 items-center gap-3 rounded-2xl bg-forest px-7 font-serif text-[21px] text-ivory shadow-[0_14px_30px_-12px_rgba(31,59,44,0.6)] hover:bg-forest-2" data-testid="hero-cta">
@@ -61,7 +61,7 @@ export default function Landing() {
               </a>
             </div>
             <ul className="mt-8 flex flex-wrap gap-x-7 gap-y-2 font-serif text-[18px] text-ink/75">
-              <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-leaf" /> Whisper speech-to-text</li>
+              <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-leaf" /> Google Gemini speech-to-text</li>
               <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-amber" /> Har entry confirm</li>
               <li className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-leaf" /> 5 bhashayein</li>
             </ul>
@@ -98,7 +98,7 @@ export default function Landing() {
             </FloatCard>
 
             <FloatCard className="right-[0%] top-[18%] w-[210px]" rot={4} delay="b">
-              <div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-mint-2 text-forest"><AudioLines className="h-4 w-4" /></span><Kicker>Whisper · hi</Kicker></div>
+              <div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-mint-2 text-forest"><AudioLines className="h-4 w-4" /></span><Kicker>Gemini · hi</Kicker></div>
               <div className="mt-2 font-serif text-[18px] leading-tight">Hinglish heard clearly</div>
               <div className="mt-2.5 h-1.5 rounded-full bg-sand"><div className="h-full w-[92%] rounded-full bg-leaf" /></div>
             </FloatCard>
@@ -131,7 +131,7 @@ export default function Landing() {
           <ol className="mt-12 grid gap-5 md:grid-cols-4">
             {[
               { icon: Mic, t: "Boliye", e: "Speak", d: "“Sharma ji ka do hazaar chaar sau udhaar hai.” Mic dabaiye — bas." },
-              { icon: FileAudio, t: "Whisper sunta hai", e: "Transcribe", d: "Open-source Whisper in your browser — or Whisper API on the server — turns voice into text, with language detection." },
+              { icon: FileAudio, t: "Gemini sunta hai", e: "Transcribe", d: "Google Gemini speech-to-text turns Hindi, Hinglish, Bhojpuri, Marathi or Tamil speech into text, with language detection. OpenAI Whisper works as an optional alternative engine." },
               { icon: ShieldCheck, t: "Aap confirm karte hain", e: "Confirm", d: "“Sharma ji ke khate mein ₹2,400 jod doon?” Haan ya nahi — bolkar ya tap karke." },
               { icon: CheckCheck, t: "Khata update", e: "Done", d: "Entry saved in paise-accurate ledger and the new balance is read aloud." },
             ].map((s, i) => (
@@ -159,7 +159,7 @@ export default function Landing() {
               { icon: MessagesSquare, t: "Customer voice replies", d: "“Maine aath sau de diye” becomes a pending claim: Previous ₹2,400 → Proposed ₹1,600. Saved only after you verify." },
               { icon: ShieldCheck, t: "Never guesses money", d: "AI amounts are cross-checked by a deterministic number parser. Unsure? It asks: “Aapne ₹800 kaha ya ₹1,800?”" },
               { icon: Languages, t: "Do bhashayein, do log", d: "Separate language for you and for each customer — Hindi, Bhojpuri, Marathi, Tamil, English." },
-              { icon: Cpu, t: "Free & private by default", d: "Whisper runs in the browser — no key, no cost, audio stays on the phone. Add a Groq/OpenAI key for server Whisper." },
+              { icon: Cpu, t: "Free key, nothing to download", d: "One free Google AI Studio key powers voice — no model download on the phone, works on low-end Android. Keys stay on the server; the khata stays on your device." },
             ].map((f) => (
               <div key={f.t} className="card p-6">
                 <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-mint text-forest"><f.icon className="h-5 w-5" /></span>
@@ -214,7 +214,7 @@ export default function Landing() {
       <footer className="border-t border-forest/8 py-10">
         <div className="mx-auto flex max-w-[1180px] flex-col gap-3 px-5 text-[14px] text-muted md:flex-row md:items-center md:justify-between md:px-8">
           <Logo />
-          <p>Built for the Scaler × Wispr Flow “India Runs on Voice” hackathon · Speech by OpenAI Whisper (open-source model & API).</p>
+          <p>Built for the Scaler × Wispr Flow “India Runs on Voice” hackathon · Speech by Google Gemini (OpenAI Whisper optional).</p>
         </div>
       </footer>
     </div>

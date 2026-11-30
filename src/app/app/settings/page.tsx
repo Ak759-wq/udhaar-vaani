@@ -2,7 +2,6 @@
 import { CheckCircle2, CircleDashed, Info, RotateCcw, Sparkles } from "lucide-react";
 import { useAppData, useHydrated, actions } from "@/lib/store";
 import { LANGUAGES, type LangCode } from "@/lib/ledger";
-import { WHISPER_MODELS, type WhisperSize } from "@/lib/transcription/browser";
 import { useHealth } from "@/components/useHealth";
 import { PageTitle } from "@/components/ui";
 
@@ -39,14 +38,9 @@ export default function SettingsPage() {
               {Object.entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v.native} · {v.label}</option>)}
             </select>
           </label>
-          <label className="mt-3 block text-sm text-muted">Sunne ki bhasha · Speech language hint for Whisper
+          <label className="mt-3 block text-sm text-muted">Sunne ki bhasha · Speech language hint
             <select value={s.sttLanguage} onChange={(e) => actions.updateSettings({ sttLanguage: e.target.value as typeof s.sttLanguage })} className="mt-1 min-h-12 w-full rounded-xl border border-forest/15 bg-white px-3 text-[16px] text-ink">
               <option value="auto">Auto-detect</option><option value="hi">Hindi / Hinglish / Bhojpuri</option><option value="mr">Marathi</option><option value="ta">Tamil</option><option value="en">English</option>
-            </select>
-          </label>
-          <label className="mt-3 block text-sm text-muted">In-browser Whisper model (used when no server key)
-            <select value={s.whisperModel} onChange={(e) => actions.updateSettings({ whisperModel: e.target.value as WhisperSize })} className="mt-1 min-h-12 w-full rounded-xl border border-forest/15 bg-white px-3 text-[16px] text-ink">
-              {Object.entries(WHISPER_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label} · ~{v.approxMB} MB</option>)}
             </select>
           </label>
           <label className="mt-4 flex min-h-11 items-center gap-3 text-[15px] text-ink">
@@ -62,16 +56,21 @@ export default function SettingsPage() {
           <h2 className="font-serif text-[26px] text-forest">Engine status <span className="font-sans text-sm text-muted">· honest</span></h2>
           {offline && <p className="mt-2 rounded-xl bg-rose-soft p-3 text-sm">Server unreachable — showing local status only.</p>}
           <ul className="mt-1 divide-y divide-forest/8">
-            <Row title="Speech-to-text (Whisper)" ok testId="status-stt"
-              value={health ? (health.stt.server ? health.stt.label : `${WHISPER_MODELS[s.whisperModel].label} running in this browser (transformers.js, WebGPU/WASM)`) : "checking…"}
-              note={health?.stt.server ? "Audio is sent to the server, which calls the Whisper API. Keys stay on the server." : "No key needed. Model downloads once and is cached; audio never leaves the device. Add GROQ_API_KEY or OPENAI_API_KEY for server Whisper (better Hinglish accuracy)."} />
+            <Row title="Speech-to-text" ok={!!health?.stt.configured} testId="status-stt"
+              value={health ? health.stt.label : "checking…"}
+              note={
+                !health ? undefined
+                  : health.stt.engine === "gemini" ? "Your recording is converted to 16 kHz WAV in the browser and sent to the server, which calls Google Gemini. The key stays on the server."
+                  : health.stt.configured ? "Audio is sent to the server, which calls the speech API. Keys stay on the server. Add GEMINI_API_KEY to use Google Gemini (preferred)."
+                  : "Add GEMINI_API_KEY on the server (free at aistudio.google.com/apikey) to turn on voice. Typing works fully meanwhile. OPENAI_API_KEY or GROQ_API_KEY also work as alternative Whisper engines."
+              } />
             <Row title="Language understanding" ok testId="status-nlu" value={health?.nlu.label ?? "checking…"} note="Every amount is cross-checked by the deterministic Hinglish number parser. Nothing is saved without your confirmation." />
             <Row title="Voice replies (TTS)" ok testId="status-tts" value={health?.tts.label ?? "checking…"} note={health?.tts.engine === "openai" ? undefined : "Uses hi-IN / mr-IN / ta-IN / en-IN voices installed on this device."} />
             <Row title="Reminder delivery" ok={false} testId="status-msg" value="WhatsApp click-to-chat (real) · automated sending simulated" note="No SMS/WhatsApp Business API credentials configured — automated sends are logged and clearly labelled “Simulated delivery”." />
             <Row title="Storage" ok value="This device (localStorage)" note="Prototype: data stays in this browser." />
           </ul>
           {health && (
-            <p className="mt-3 flex items-start gap-2 rounded-xl bg-cream/80 p-3 text-[13px] text-muted"><Info className="mt-0.5 h-4 w-4 shrink-0" /> Server keys: OpenAI {health.keys.openai ? "set" : "not set"} · Groq {health.keys.groq ? "set" : "not set"}{health.mock ? " · TEST MODE (mocked)" : ""}</p>
+            <p className="mt-3 flex items-start gap-2 rounded-xl bg-cream/80 p-3 text-[13px] text-muted"><Info className="mt-0.5 h-4 w-4 shrink-0" /> Server keys: Google Gemini {health.keys.gemini ? "set" : "not set"} · OpenAI {health.keys.openai ? "set" : "not set"} · Groq {health.keys.groq ? "set" : "not set"}{health.mock ? " · TEST MODE (mocked)" : ""}</p>
           )}
         </section>
       </div>

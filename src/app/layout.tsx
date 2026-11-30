@@ -7,7 +7,7 @@ const sans = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swa
 
 export const metadata: Metadata = {
   title: "Udhaar Vaani — Your Voice-Powered Khata Assistant",
-  description: "Bolo, aur khata likh gaya. A voice-first credit ledger for Indian kirana shopkeepers — powered by Whisper. Record udhaar, check balances and send polite reminders in Hindi, Bhojpuri, Marathi, Tamil and English.",
+  description: "Bolo, aur khata likh gaya. A voice-first credit ledger for Indian kirana shopkeepers — powered by Google Gemini speech-to-text. Record udhaar, check balances and send polite reminders in Hindi, Bhojpuri, Marathi, Tamil and English.",
 };
 
 export const viewport: Viewport = { themeColor: "#1f3b2c", width: "device-width", initialScale: 1 };

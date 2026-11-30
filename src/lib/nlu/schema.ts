@@ -22,7 +22,7 @@ export interface NluResult {
   ambiguities: string[];
   clarifying_question: string | null;
   /** where the result came from */
-  engine?: "openai" | "rules" | "mock";
+  engine?: "gemini" | "openai" | "groq" | "rules" | "mock";
 }
 
 /** OpenAI structured-output JSON schema (strict). */
@@ -49,7 +49,7 @@ export const NLU_JSON_SCHEMA = {
 export function buildNluSystemPrompt(customers: string[], mode: "shopkeeper" | "customer", context?: string): string {
   return [
     "You are the language-understanding layer of Udhaar Vaani, a voice khata (credit ledger) assistant for Indian kirana shopkeepers.",
-    "Input is a Whisper transcript in Hindi, Hinglish, Bhojpuri, Marathi, Tamil or English, possibly with accent errors.",
+    "Input is a speech-to-text transcript in Hindi, Hinglish, Bhojpuri, Marathi, Tamil or English, possibly with accent errors.",
     mode === "customer"
       ? "The speaker is a CUSTOMER replying to a reminder. If they say they paid (e.g. 'Maine aath sau rupaye de diye'), intent=customer_payment_claim."
       : "The speaker is the SHOPKEEPER.",

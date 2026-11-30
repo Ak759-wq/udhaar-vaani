@@ -5,9 +5,14 @@ services:
     container_name: udhaar-vaani
     ports:
       - "3000:3000"
-    # All keys are optional. Without them the app uses in-browser Whisper + the built-in rule engine.
+    # All keys are optional and read from your shell or a .env file next to this file (if present).
+    # With no keys the app still starts; the mic shows "Voice key not set" and typing works.
     environment:
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-20b}
     restart: unless-stopped

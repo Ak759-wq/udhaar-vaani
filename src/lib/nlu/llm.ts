@@ -1,5 +1,5 @@
-/** Optional LLM layer (OpenAI or Groq gpt-oss-20b). Output is always re-validated by validate.ts. */
-import { chatEndpoint } from "../providers/config";
+/** Optional LLM layer (Google Gemini > OpenAI > Groq gpt-oss-20b). Output is always re-validated by validate.ts. */
+import { chatEndpoint, GEMINI_FALLBACK_MODELS, type ChatProvider } from "../providers/config";
 import { NLU_JSON_SCHEMA, buildNluSystemPrompt, coerceNlu, type NluResult } from "./schema";
 
 type Env = Record<string, string | undefined>;
@@ -9,20 +9,29 @@ async function chat(
   json: "schema" | "object" | "text",
   env: Env,
   fetchImpl: typeof fetch,
-): Promise<{ content: string; provider: "openai" | "groq" } | null> {
+): Promise<{ content: string; provider: ChatProvider } | null> {
   const ep = chatEndpoint(env);
   if (!ep) return null;
-  const body: Record<string, unknown> = { model: ep.model, messages, temperature: 0 };
-  if (json === "schema") body.response_format = ep.provider === "openai" ? { type: "json_schema", json_schema: NLU_JSON_SCHEMA } : { type: "json_object" };
-  if (json === "object") body.response_format = { type: "json_object" };
-  const res = await fetchImpl(ep.url, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${ep.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`LLM error ${res.status}`);
-  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return { content: j.choices?.[0]?.message?.content ?? "", provider: ep.provider };
+  // Gemini: retry with fallback models when the configured one is not available (404)
+  const models = ep.provider === "gemini" ? [ep.model, ...GEMINI_FALLBACK_MODELS].filter((m, i, a) => a.indexOf(m) === i) : [ep.model];
+  let lastStatus = 0;
+  for (const model of models) {
+    const body: Record<string, unknown> = { model, messages, temperature: 0 };
+    if (json === "schema") body.response_format = ep.provider === "openai" ? { type: "json_schema", json_schema: NLU_JSON_SCHEMA } : { type: "json_object" };
+    if (json === "object") body.response_format = { type: "json_object" };
+    const res = await fetchImpl(ep.url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ep.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) {
+      const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      return { content: j.choices?.[0]?.message?.content ?? "", provider: ep.provider };
+    }
+    lastStatus = res.status;
+    if (res.status !== 404) break;
+  }
+  throw new Error(`LLM error ${lastStatus}`);
 }
 
 export async function llmUnderstand(
@@ -40,7 +49,7 @@ export async function llmUnderstand(
   if (!r) return null;
   const m = r.content.match(/\{[\s\S]*\}/);
   const parsed = m ? JSON.parse(m[0]) : {};
-  return { ...coerceNlu(parsed), engine: r.provider === "openai" ? "openai" : ("groq" as NluResult["engine"]) };
+  return { ...coerceNlu(parsed), engine: r.provider };
 }
 
 export async function llmPolishReminder(

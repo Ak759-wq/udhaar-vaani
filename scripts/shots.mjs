@@ -21,7 +21,7 @@ for (const [w, h, tag] of [[1440, 900, "1440"], [390, 844, "390"]]) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(400);
   await shot("voice-home");
-  await page.click("[data-testid=show-type]");
+  if (await page.$("[data-testid=show-type]")) await page.click("[data-testid=show-type]");
   await page.fill("[data-testid=typed-input]", "Sharma ji ka do hazaar chaar sau udhaar hai");
   await page.click("[data-testid=typed-send]");
   await page.waitForSelector("[data-testid=confirm-card]");

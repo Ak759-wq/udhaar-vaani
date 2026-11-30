@@ -3,11 +3,11 @@ import { useEffect, useState } from "react";
 
 export interface Health {
   ok: boolean;
-  stt: { engine: string; server: boolean; label: string };
+  stt: { engine: string; model: string | null; server: boolean; configured: boolean; label: string };
   nlu: { engine: string; model: string | null; label: string };
   tts: { engine: string; label: string };
   messaging: { engine: string; label: string };
-  keys: { openai: boolean; groq: boolean };
+  keys: { gemini: boolean; openai: boolean; groq: boolean };
   mock: boolean;
 }
 

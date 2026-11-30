@@ -3,13 +3,11 @@
 import { useSyncExternalStore } from "react";
 import { makeTx, uid, type Customer, type LangCode, type PaymentClaim, type Transaction } from "../ledger";
 import type { DeliveryLog } from "../messaging";
-import type { WhisperSize } from "../transcription/browser";
 
 export interface Settings {
   shopName: string;
   shopkeeperLang: LangCode;
   sttLanguage: "auto" | "hi" | "mr" | "ta" | "en";
-  whisperModel: WhisperSize;
   voiceOutput: boolean;
 }
 
@@ -25,7 +23,7 @@ export interface AppData {
 
 const KEY = "udhaar-vaani:v1";
 
-export const defaultSettings: Settings = { shopName: "Meri Kirana Dukaan", shopkeeperLang: "hi", sttLanguage: "hi", whisperModel: "base", voiceOutput: true };
+export const defaultSettings: Settings = { shopName: "Meri Kirana Dukaan", shopkeeperLang: "hi", sttLanguage: "hi", voiceOutput: true };
 const empty = (): AppData => ({ version: 1, settings: { ...defaultSettings }, customers: [], transactions: [], claims: [], deliveries: [], seeded: false });
 
 let state: AppData = empty();
@@ -39,7 +37,10 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AppData;
-      state = { ...empty(), ...parsed, settings: { ...defaultSettings, ...parsed.settings } };
+      // tolerate settings saved by older versions (e.g. the removed in-browser `whisperModel` field)
+      const { whisperModel: _legacy, ...settings } = (parsed.settings ?? {}) as Partial<Settings> & { whisperModel?: unknown };
+      void _legacy;
+      state = { ...empty(), ...parsed, settings: { ...defaultSettings, ...settings } };
     }
   } catch {
     state = empty();

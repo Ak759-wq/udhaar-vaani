@@ -1,8 +1,10 @@
 // End-to-end acceptance test (12 steps) in headless Chromium with a fake microphone.
 // Requires a running server started with MOCK_PROVIDERS=1 (TEST MODE: transcription mocked at the API layer).
-// Usage: node scripts/e2e.mjs http://127.0.0.1:3101
+// Optional second URL: a server with NO keys, to check the "Voice key not set" state + typing fallback.
+// Usage: node scripts/e2e.mjs http://127.0.0.1:3101 [http://127.0.0.1:3000]
 import { chromium } from "playwright";
 const base = process.argv[2] ?? "http://127.0.0.1:3101";
+const plainBase = process.argv[3];
 const results = [];
 const step = async (name, fn) => {
   try { await fn(); results.push(["PASS", name]); console.log("PASS", name); }
@@ -11,6 +13,19 @@ const step = async (name, fn) => {
 const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["microphone"] });
 const page = await ctx.newPage();
+// record what the app uploads to /api/transcribe (Playwright can't read multipart Blob bodies)
+await page.addInitScript(() => {
+  const orig = window.fetch;
+  window.fetch = async (input, init) => {
+    if (String(input).includes("/api/transcribe") && init?.body instanceof FormData) {
+      const a = init.body.get("audio");
+      const v = new DataView(await a.slice(0, 44).arrayBuffer());
+      const tag = (o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+      window.__lastUpload = { type: a.type, size: a.size, magic: tag(0) + "...." + tag(8), channels: v.getUint16(22, true), rate: v.getUint32(24, true), bits: v.getUint16(34, true) };
+    }
+    return orig(input, init);
+  };
+});
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const popups = [];
@@ -36,9 +51,12 @@ try {
     await page.evaluate(() => { const k = "udhaar-vaani:v1"; const d = JSON.parse(localStorage.getItem(k)); d.settings.voiceOutput = false; localStorage.setItem(k, JSON.stringify(d)); });
     await page.reload({ waitUntil: "networkidle" });
   });
-  await step("1-3. shopkeeper speaks credit -> transcribed -> customer+amount extracted", async () => {
+  await step("1-3. shopkeeper speaks credit -> uploaded as 16 kHz WAV -> customer+amount extracted", async () => {
     await queue(["Sharma ji ka do hazaar chaar sau udhaar hai", "haan", "Sharma ji ko yaad dila do", "Marathi mein", "haan bhej do"]);
     await speakViaMic();
+    await page.waitForFunction(() => window.__lastUpload);
+    const up = await page.evaluate(() => window.__lastUpload);
+    if (up.type !== "audio/wav" || up.magic !== "RIFF....WAVE" || up.rate !== 16000 || up.channels !== 1 || up.bits !== 16) throw new Error("upload was not 16 kHz mono 16-bit WAV: " + JSON.stringify(up));
     await page.waitForSelector("[data-testid=confirm-card]", { timeout: 15000 });
     const amt = await text("[data-testid=confirm-amount]");
     if (amt.trim() !== "₹2,400") throw new Error("amount " + amt);
@@ -132,6 +150,23 @@ try {
     if (!(await p2.textContent("[data-testid=error-card]")).includes("permission denied")) throw new Error("msg");
     if (!(await p2.$("[data-testid=typed-input]"))) throw new Error("no typing fallback");
     await c2.close();
+  });
+  if (plainBase) await step("no key: main screen loads, mic shows 'Voice key not set', typing works", async () => {
+    const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["microphone"] });
+    const p3 = await c3.newPage();
+    p3.on("pageerror", (e) => errors.push(e.message));
+    await p3.goto(plainBase + "/app", { waitUntil: "networkidle" });
+    await p3.waitForSelector("[data-testid=no-voice-key]");
+    if (!(await p3.textContent("[data-testid=no-voice-key]")).includes("GEMINI_API_KEY")) throw new Error("no key message");
+    if (!(await p3.textContent("[data-testid=engine-chip]")).includes("Voice key not set")) throw new Error("chip");
+    await p3.click("[data-testid=seed-demo]");
+    await p3.click("[data-testid=mic-button]");
+    if ((await p3.textContent("[data-testid=status-line]")).includes("Listening")) throw new Error("recorded without a key");
+    await p3.fill("[data-testid=typed-input]", "Ramesh ji ka kitna baaki hai?");
+    await p3.click("[data-testid=typed-send]");
+    await p3.waitForSelector("[data-testid=result-card]");
+    if (!(await p3.textContent("[data-testid=result-card]")).includes("baaki")) throw new Error("typed balance");
+    await c3.close();
   });
   if (errors.length) throw new Error("page errors: " + errors.join(" | "));
 } catch (e) {
