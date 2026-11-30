@@ -21,8 +21,32 @@ Small kirana shops in tier-2/3 cities (Indore, Patna, Coimbatore, Nashik) still 
 | Customer: "Maine **aath sau** rupaye de diye" | Recorded in *customer reply mode* → Gemini → claim card **Previous ₹2,400 / Claimed ₹800 / Proposed ₹1,600 — PENDING**. Nothing changes until the shopkeeper verifies. |
 | "Sharma ji ka 800 ya 1800 likho" | Never guesses money: *"Aapne ₹800 kaha ya ₹1,800?"* |
 | "Sarmaa ka 200 udhaar" | Fuzzy name match: *"Kya aap Sharma ji ki baat kar rahe hain?"* |
+| "**Aaj ka hisaab batao**" / "today's summary" | Card + spoken summary: udhaar given today, collected today, total outstanding, top 3 dues |
+| "**Galti ho gayi**" / "pichhli entry cancel karo" / "undo" | Shows the last entry → *"Ise cancel kar doon?"* → **haan** → a **reversal entry** is added (nothing is deleted; integer paise) |
+| "Verma ji ka teen sau udhaar likho" (unknown name) | *"Naya grahak 'Verma ji' banaun?"* — phone (typed or spoken digit by digit: *"nau aath saat…"*) and language optional → then the ₹300 confirmation |
+| "Sharma ji ka 500 udhaar **15 tareekh tak**" | Due date saved with the credit (also *agle hafte tak, kal tak, 10 din mein, mahine ke ant tak, ravivaar tak*) |
+| "**Sabko reminder bhejo**" | Every customer with dues, overdue first, each with a polite message in *their* language + UPI link; send one by one on WhatsApp or the rest as a labelled simulated batch, with progress |
+| "Sharma ji ka **statement share karo**" | WhatsApp-ready text statement; printable statement page (print CSS → Save as PDF) |
 
-Plus: a **dashboard** (total outstanding, collected this month, customers with dues, recent transactions, customers needing a reminder), **customer profiles** (balance, full history, verified claims, reminder log, preferred language, WhatsApp number), **settings** with an honest engine-status panel, demo data + reset, and a polished landing page.
+### New in v2
+* **UPI collect** — save your UPI ID once in Settings. Every reminder ends with a `upi://pay?pa=…&pn=…&am=…&cu=INR&tn=Udhaar` link for the exact balance, and each customer profile shows a **scannable UPI QR** (generated in the browser with `qrcode`). Without a UPI ID the app prompts you to add one.
+* **Aaj ka hisaab**, **undo by voice**, **new customer by voice**, **bulk reminders**, **statements + CSV export** (see table above).
+* **Due dates & ageing** — FIFO ageing (payments settle the oldest credit first) into 0–7 / 8–30 / 30+ day buckets, overdue badges (due date passed, or 30 days without one), "Reminder bhejna chahiye" sorted overdue-first, and an optional **per-customer credit limit** that warns on the confirmation card.
+* **Installable PWA** — manifest, icons and a service worker that caches the app shell. Offline, the khata still opens, the mic says *"Offline — type karein"*, and typed entries keep working with the local rule engine.
+* **Interface language** — Hinglish + English labels by default, or Hindi-only / English-only (header toggle or Settings).
+* **Design** — Fraunces (display, soft optical sizes, italic accents) + Plus Jakarta Sans (UI) with Noto Sans Devanagari / Noto Sans Tamil in the stack; tabular numerals for every ₹ with Indian grouping (₹1,00,000); 17–18 px base type in the app; WCAG AA contrast; breathing mic glow + live waveform; skeletons, empty states, toasts; mobile bottom nav.
+
+Plus: a **dashboard** (KPIs, today strip, ageing chart, overdue list, recent transactions, CSV export), **customer profiles** (balance, UPI QR, full history with reversals and due dates, verified claims, reminder log, language, WhatsApp number, credit limit, undo last entry), **settings** with UPI, interface language and an honest engine-status panel, demo data + reset, and a landing page with a 30-second demo strip.
+
+### Screenshots
+
+| Landing | Voice home | Daily summary |
+|---|---|---|
+| ![Landing](docs/screenshots/landing.webp) | ![Voice home](docs/screenshots/voice-home.webp) | ![Aaj ka hisaab](docs/screenshots/daily-summary.webp) |
+
+| Dashboard (ageing, overdue) | Customer profile with UPI QR | Mobile (390 px) |
+|---|---|---|
+| ![Dashboard](docs/screenshots/dashboard.webp) | ![Profile](docs/screenshots/customer-profile.webp) | ![Mobile](docs/screenshots/mobile-voice.webp) |
 
 ## 3. Architecture
 
@@ -65,7 +89,11 @@ Plus: a **dashboard** (total outstanding, collected this month, customers with d
 |---|---|
 | `src/lib/transcription/` | `recorder.ts` (MediaRecorder + analyser + mic errors), `audio.ts` (16 kHz resample + WAV encoder), `gemini.ts` (Google Gemini speech-to-text), `server.ts` (optional Whisper API client), `index.ts` (client upload + error mapping) |
 | `src/lib/nlu/` | `numbers.ts` (Hinglish/Devanagari/Marathi/Tamil number parser), `names.ts` (transliteration + fuzzy match), `rules.ts` (intents, yes/no, language), `llm.ts` (optional LLM: Gemini OpenAI-compatible endpoint > OpenAI > Groq), `validate.ts` (decision + clarification), `schema.ts` |
-| `src/lib/ledger/` | Integer-paise ledger, claims (propose / verify / reject), dashboard stats |
+| `src/lib/ledger/` | Integer-paise ledger, claims (propose / verify / reject), undo by reversal, FIFO ageing + overdue, daily summary, credit-limit warning, dashboard stats |
+| `src/lib/nlu/dates.ts` | Due-date phrases (*agle hafte tak, 15 tareekh tak…*) and spoken phone digits |
+| `src/lib/upi/` | `upi://pay` links from integer paise, UPI ID validation, per-language reminder footer |
+| `src/lib/statement/` | WhatsApp text statement, CSV export (running balance, BOM, formula-injection safe) |
+| `public/sw.js`, `src/app/manifest.ts` | PWA: app-shell cache (network-first pages, cache-first hashed assets, `/api` never cached) |
 | `src/lib/flow/machine.ts` | Pure conversation state machine |
 | `src/lib/reminders/` | Polite templates × 5 languages × 3 tones, voice-edit interpreter |
 | `src/lib/messaging/` | WhatsApp click-to-chat + labelled simulated delivery |
@@ -121,19 +149,27 @@ Engine order: **Gemini > OpenAI > Groq**. Keys are read only on the server. The 
 11. Claim card: **Previous ₹2,400 · Claimed ₹800 · Proposed ₹1,600 — pending verification.**
 12. Say **"haan"** → verified payment saved; Sharma ji's profile shows ₹1,600 and a *verified claim* entry.
 
-Also try: *"Ramesh ji ka kitna baaki hai?"*, *"Sharma ji ka 800 ya 1800 likho"*, *"Sarmaa ka 200 udhaar"*, *"Patil kaka ne dedh sau jama kiye"*.
+**v2 additions (about a minute more):**
+
+13. Say **"Aaj ka hisaab batao."** → today's udhaar, collection, total outstanding and top 3 dues, as a card and spoken.
+14. Say **"Galti ho gayi."** → the last entry (the ₹800 verified payment) is shown → **"haan"** → a reversal is added and Sharma ji is back to ₹2,400.
+15. Say **"Verma ji ka teen sau udhaar likho."** → *"Naya grahak 'Verma ji' banaun?"* → say the phone digit by digit → **"haan"** → *"Verma ji ke khate mein ₹300 jod doon?"* → **"haan"**.
+16. Settings → **UPI ID** `sharmastore@okicici` → *"Sharma ji ko yaad dila do"* now ends with a UPI pay link; Sharma ji's profile shows a scannable QR for ₹2,400.
+17. Dashboard → ageing chart + overdue badges → **Sabko bhejo** (bulk reminders) → **CSV**. Then install the app from the browser menu and turn on airplane mode: the khata still opens and typing works.
+
+Also try: *"Ramesh ji ka kitna baaki hai?"*, *"Sharma ji ka 800 ya 1800 likho"*, *"Sarmaa ka 200 udhaar"*, *"Patil kaka ne dedh sau jama kiye"*, *"Sharma ji ka 500 udhaar 15 tareekh tak"*, *"Sharma ji ka statement share karo"*.
 
 ## 6. Testing
 
 ```bash
-npm test            # vitest: 99 unit/API tests
+npm test            # vitest: 127 unit/API tests
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint (next/core-web-vitals)
 npm run build       # next build (standalone output)
 # e2e (headless Chromium + fake mic) against a TEST MODE server:
-MOCK_PROVIDERS=1 PORT=3101 node .next/standalone/server.js &
-PORT=3000 node .next/standalone/server.js &          # no keys
+sh scripts/serve-standalone.sh                       # no-key server on :3000 + MOCK_PROVIDERS=1 server on :3101
 node scripts/e2e.mjs http://127.0.0.1:3101 http://127.0.0.1:3000
+node scripts/shots.mjs http://127.0.0.1:3000 ./shots all v2-   # screenshots at 1440 and 390 px
 ```
 
 * **Number parser** — 30+ cases: *do hazaar chaar sau = 2400, dedh sau = 150, dhai hazaar = 2500, saade teen sau = 350, sava/paune, lakh*, Devanagari digits & words (`२४००`, `दो हज़ार चार सौ`), Marathi (`दोन हजार`, `pach shambhar`), Tamil (`rendu aayiram`, `௮௦௦`), "800 ya 1800" ambiguity, verbs like "dila do" not treated as ₹2, dates/quantities ignored.
@@ -142,7 +178,8 @@ node scripts/e2e.mjs http://127.0.0.1:3101 http://127.0.0.1:3000
 * **NLU validation** — AI-vs-parser mismatch asks, low confidence asks, missing amount asks, fuzzy-name question, new customer, customer claim.
 * **Gemini (mocked fetch)** — `generateContent` URL, `x-goog-api-key` header (never in the URL), `inline_data` `audio/wav` base64, JSON response schema, model fallback on 404, 429 → friendly quota message, 400/403/network mapping, response parsing; provider order Gemini > OpenAI > Groq; WAV encoder header.
 * **API routes (mocked fetch)** — Gemini first when its key is set; `/api/transcribe` sends multipart with `model=whisper-1`, `response_format=verbose_json` to `https://api.openai.com/v1/audio/transcriptions`; Groq `whisper-large-v3-turbo` when only `GROQ_API_KEY`; OpenAI over Groq; 503 `not_configured` with no key; 415/413/422/502 error mapping; `/api/understand` rules-only, Gemini OpenAI-compatible and Groq `gpt-oss-20b` paths + LLM-failure fallback.
-* **E2E** — the 12 acceptance steps by *voice* through the fake microphone (MediaRecorder → `/api/transcribe` mocked), plus clarification, fuzzy name, balance, WhatsApp deep link and mic-permission-denied paths: the upload is checked to be 16 kHz mono 16-bit WAV, and a no-key server is checked for the *Voice key not set* state + typing: **14/14 passing**.
+* **v2 features** — undo creates a reversal and never deletes (and refuses double reversal), reversed pairs excluded from stats, daily summary on the local day, due-date phrases + stripping them before amount parsing, FIFO ageing buckets and overdue ordering, credit-limit warning, new intents in the rule engine and the Gemini schema, new-customer flow keeping the pending amount, spoken phone digits, UPI link format from paise, statement text and CSV escaping, new flow phases.
+* **E2E** — the 12 acceptance steps by *voice* through the fake microphone (MediaRecorder → `/api/transcribe` mocked), plus clarification, fuzzy name, balance, WhatsApp deep link and mic-permission-denied paths: the upload is checked to be 16 kHz mono 16-bit WAV, and a no-key server is checked for the *Voice key not set* state + typing. v2 adds daily summary, undo, new customer (spoken phone), UPI link in reminder + WhatsApp text + profile QR, ageing/overdue/CSV, and an offline PWA reload (service worker controls the page, offline banner, mic says *type karein*, typed balance works): **20/20 passing**.
 
 ## 7. Impact (pilot targets)
 
@@ -165,6 +202,8 @@ node scripts/e2e.mjs http://127.0.0.1:3101 http://127.0.0.1:3000
 ## 9. Honest limitations (prototype)
 
 * Storage is `localStorage` (single device). Automated SMS/WhatsApp Business sending is simulated.
+* `upi://` links open UPI apps on Android; some WhatsApp versions do not make them tappable, so the profile QR is the reliable path. Payments are not auto-detected — record them by voice or verify a customer's claim.
+* Offline mode covers pages you have opened at least once; the mic and AI polish need a connection.
 * Voice needs a server key (Gemini free tier has rate limits; a 429 shows a friendly *"limit poori ho gayi"* message and typing keeps working).
 * Browser TTS voice quality depends on the voices installed on the device.
 
